@@ -93,7 +93,7 @@ class Region(HTMLParser):
 
     def handle_data(self, value):
         if self.stack and self.stack[-1][1]:
-            value_normalized = unicodedata.normalize("NFKC", value).casefold()
+            value_normalized = unicodedata.normalize("NFKC", value)
             self.tokens.extend(re.findall(r"\w+|[^\w\s]", value_normalized))
             if self.anchor:
                 self.anchor[1].append(value)

@@ -176,6 +176,14 @@ class PublicationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reviewed text"):
             live.rendered(source, page.replace(b"&lt;", b"&gt;"), "wiki-body", gate.WEB)
 
+    def test_rendered_text_preserves_case_in_schema_keys_and_prose(self):
+        source = "<p>Read <code>source_commit</code>.</p>"
+        page = b'<div id="wiki-body"><p>Read <code>source_commit</code>.</p></div>'
+        live.rendered(source, page, "wiki-body", gate.WEB)
+        for original, changed in ((b"source_commit", b"SOURCE_COMMIT"), (b"Read", b"read")):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, "reviewed text"):
+                live.rendered(source, page.replace(original, changed), "wiki-body", gate.WEB)
+
     def test_each_download_link_must_stay_with_its_release_channel(self):
         section = '<p>Stable: <a href="{}">Download</a></p><p>Beta: <a href="{}">Download</a></p>'
         source = section.format("/stable", "/beta")
