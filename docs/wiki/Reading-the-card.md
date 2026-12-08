@@ -15,6 +15,20 @@ The everyday view stays simple: the room temperature, your target, a clear statu
 | **Dynamic status chip** | The chip adapts to the available evidence: reported Heating, Cooling or Idle; **Heat requested** for VT; or **TRV Open/Closed** with a reported valve percentage when mapped. **Heat enabled** means the mode is selected when activity is not reported. Tap the chip for the overview and the source behind the status. |
 | **Status LED** | The small LED summarises connection and readiness: green for the card's ready state, amber when controls or observations need attention, and red when disconnected or unavailable. Tap it to open temperatures, modes, provider details and request status. A press-and-hold opens the registered device's Home Assistant settings, with thermostat details as the fallback. |
 
+### The health status LED
+
+The small LED is a shortcut to the thermostat’s health and request evidence. If something looks wrong, tap it before changing a setting: the overview brings the connection, readiness, provider restrictions and request status together.
+
+| LED | What it means | What to inspect |
+| --- | --- | --- |
+| **Green** | The card is connected, the thermostat is available and ready, temperature controls pass their checks, and no tracked provider observation or card request needs attention. | The overview still shows the current temperatures, limits, step, provider and reported output. |
+| **Amber** | Something needs attention: readiness or temperature-control checks are not satisfied, a tracked provider observation is unknown, unavailable, invalid or stale, or a card request is pending, failed or uncertain. | Read the explanation and request status. A restriction and a lost connection are different conditions; an uncertain request is not confirmation that nothing happened. |
+| **Red** | Home Assistant is disconnected, or the selected climate entity is missing, unknown or unavailable. | Check the connection and climate entity before attempting another action. |
+
+Tap the LED to open **Thermostat overview**. Its sections separate temperatures and limits, control source and modes, provider and readiness, activity and confirmation, and temperature-response evidence when configured. Press and hold to open the registered device’s Home Assistant settings; if that device cannot be identified, TI opens thermostat details instead.
+
+The LED describes the evidence available to the card. Green does not verify physical heating, sensor accuracy or continuing control ownership. Individual top-row readings and custom status panels also retain their own status; their colours do not directly set the health LED. Opening the overview sends no thermostat command.
+
 **Clear provider details.** When VT explicitly reports no optional Off reason or Mode reason, the overview shows **None reported**. Missing, unknown, unavailable or malformed observations still need attention. Readiness and command guards are unchanged.
 
 The outer arc, slope ring and activity chip are deliberately independent: the arc combines the room's state with corroborated temperature response, the fine ring shows measured temperature slope, and the chip reports activity. Idle is a reported activity, not a universal arc colour. A rising temperature slope can continue after the valve closes; the closed TRV does not establish an orange response arc.
