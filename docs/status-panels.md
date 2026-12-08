@@ -69,4 +69,4 @@ Limits are 16 panels, 12 supporting readings per panel and 32 labels per reading
 
 ## Validation boundary
 
-Automated source and browser fixtures cover legacy and plugin Follow, identity ambiguity, reconnects, missing/stale observations, editor round trips and phone/tablet/desktop rendering. These are frontend checks. They do not establish installation, live VT 12 control acceptance or physical heating for the new module.
+Automated source and browser fixtures cover legacy and plugin Follow, identity ambiguity, reconnects, missing/stale observations, editor round trips and phone/tablet/desktop rendering. These are frontend checks. [Dated manual Lab checks](compatibility.md#unreleased-vt-12-display-support) identify the exact installed development module and its separate coverage. Live VT 12 browser/control acceptance and physical heating remain unverified.
