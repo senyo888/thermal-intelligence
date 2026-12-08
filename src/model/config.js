@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { validHumidityBands, legacyHumidityBands } from './humidity.js';
 import { VT_READINGS } from './vt-catalog.js';
-import { normalizeStatusPanels } from './status-panel-config.js';
+import { normalizeStatusPanels, assertStatusPanelData } from './status-panel-config.js';
 
 export const LEGACY_CARD_TAG = 'thermal-intelligence-beta-card';
 export const LEGACY_EDITOR_TAG = 'thermal-intelligence-beta-card-editor';
@@ -52,7 +52,7 @@ export function assertConfigAuthorityData(raw) {
   };
   const schema = data(raw, 'schema_version'), mapping = data(raw, 'mapped_controls');
   const panels = data(raw, 'status_panels');
-  if (panels !== undefined) normalizeStatusPanels(panels);
+  if (panels !== undefined) assertStatusPanelData(panels);
   // Schema-1 blobs are inert. Walk only recognized schema-2 fields, never unrelated
   // future settings. JSON-shaped malformed rows still reach row-local validation.
   if (schema !== 2) return;

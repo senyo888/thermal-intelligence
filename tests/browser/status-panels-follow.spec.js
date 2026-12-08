@@ -50,8 +50,28 @@ test('visual editor creates and edits panels while preserving unknown fields and
   expect(await page.evaluate(()=>fixture.config.status_panels[0].future)).toEqual({keep:true});
   await e.getByRole('button',{name:'Add status panel',exact:true}).click();
   expect(await page.evaluate(()=>fixture.config.status_panels.map(panel=>panel.id))).toEqual(['cutoff','status_1']);
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].label)).toBe('Room protection');
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].future)).toEqual({keep:true});
   await e.getByRole('button',{name:'Add supporting reading',exact:true}).last().click();
   expect(await page.evaluate(()=>fixture.config.status_panels[1].details)).toEqual([{label:'Reading 1',entity:'',kind:'custom'}]);
+  await e.getByRole('button',{name:'Remove panel',exact:true}).last().click();
+  await e.getByLabel('Status source ready attribute',{exact:true}).fill('report_ready');await e.getByLabel('Status source ready attribute',{exact:true}).press('Tab');
+  await e.locator('details[data-section="status_panels.0.details.0"] > summary').click();
+  await e.getByLabel('Reading label',{exact:true}).first().fill('Explanation');await e.getByLabel('Reading label',{exact:true}).first().press('Tab');
+  await e.getByRole('button',{name:'Add supporting reading',exact:true}).click();
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].details[0].label)).toBe('Explanation');
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].source.ready_attribute)).toBe('report_ready');
+  await e.locator('details[data-section="status_panels.0.states"] > summary').click();
+  await e.getByLabel('Display label',{exact:true}).first().fill('Holding output');await e.getByLabel('Display label',{exact:true}).first().press('Tab');
+  await e.locator('details[data-section="status_panels.0.states"]').getByRole('button',{name:'Add status label',exact:true}).click();
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].states[0].label)).toBe('Holding output');
+  await e.getByLabel('Display label',{exact:true}).first().fill('Still limiting');await e.getByLabel('Display label',{exact:true}).first().press('Tab');
+  await e.getByRole('button',{name:'Remove label',exact:true}).last().click();
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].states[0].label)).toBe('Still limiting');
+  await e.getByLabel('Reading label',{exact:true}).first().fill('Latest explanation');await e.getByLabel('Reading label',{exact:true}).first().press('Tab');
+  await e.locator('details[data-section="status_panels.0.details.2"] > summary').click();
+  await e.locator('details[data-section="status_panels.0.details.2"]').getByRole('button',{name:'Remove supporting reading',exact:true}).click();
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].details[0].label)).toBe('Latest explanation');
 });
 test('malformed panel YAML remains editable without emitting or discarding configuration',async({page})=>{
   await setup(page);
