@@ -2,7 +2,11 @@
 
 ## Unreleased VT 12 display support
 
-Development source recognises the optional VT 12 Follow plugin through its Home Assistant registry identity and adds read-only status panels. Synthetic model/browser checks cover their observation and configuration boundaries; the new module has not been installed or tested against live heating. The published v1.0.1 module still expects the older core Follow attribute. See [setup, source requirements and limits](status-panels.md).
+Development source recognises the optional VT 12 Follow plugin through its Home Assistant registry identity and adds read-only status panels. Synthetic model/browser checks cover their observation and configuration boundaries. The manual Lab frontend checks below cover the exact development module; live VT 12 browser/control acceptance and physical heating remain unverified. The published v1.0.1 module still expects the older core Follow attribute. See [setup, source requirements and limits](status-panels.md).
+
+On 8 December 2026, the development module from [`4b9abae`](https://github.com/senyo888/thermal-intelligence/commit/4b9abaecc4101be400bf05e33b176c7e0b872ac4), 285,228 bytes with SHA-256 `c3be710c3069f4ee9e4ce47f16a18a3a6c0aebe4b482b4e7a4561a8161954c13`, passed bounded manual frontend checks on Home Assistant 2026.12.0 with VT 11.0.1. Rendering, legacy Follow observations, status-panel details and unavailable/stale states, editor cancellation and a fresh browser reload passed. Saved thermostat settings stayed unchanged, and independent service observation recorded no calls during those checks.
+
+This used an immutable manual module and its licence, with the installed Marketplace release files retained. It is separate from published v1.0.1 and does not establish Marketplace installation, live VT 12 plugin acceptance, physical heating, backup restoration or a formal soak for the new module.
 
 ## 1.0.1 package
 
