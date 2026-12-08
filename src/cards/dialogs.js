@@ -2,6 +2,7 @@
 // Adapted from the Thermal Intelligence dialog surfaces.
 // Source shells, declarations and finishing styles are retained; variant selectors are isolated.
 // Provenance is recorded in docs/source-provenance.md. This module has no service or persistence path.
+import {statusTimestamp} from '../model/status-panels.js';
 import { compactHeader, headerPresentation, headerGlyphStyles } from './header-presentation.js';
 import { EDITOR_TAG } from '../model/config.js';
 import { renderHumidity } from './humidity-dialog.js';
@@ -88,11 +89,12 @@ function telemetry({ model, config, savedConfig, rowKey, statusMessage, allowed,
     { label: semantic ? 'State' : 'Selected reading', value: reading },
     { label: 'Status', value: row?.status || 'Not configured' },
     { label: 'Source', value: sourceText(row?.source), entity: row?.source?.entity },
-    ...semantic || row?.vtKey==='temperature_seen' || row?.key==='control:summary' ? [] : [{ label: 'Unit', value: row?.unit || 'Not reported' }],
+    ...semantic || row?.kind==='status' || row?.vtKey==='temperature_seen' || row?.key==='control:summary' ? [] : [{ label: 'Unit', value: row?.unit || 'Not reported' }],
     ...(row?.detailRows??[]),
   ];
   const featureLink=row?.vtKey==='auto_start_stop'?`<p class="note">Changing this switch can stop or resume the appliance. Home Assistant’s native dialog owns those controls.</p><button data-vt-auto-start-stop ${!allowed||preview||row.status!=='available'?'disabled':''}>Open VT auto start/stop controls</button><p data-vt-feature-status role="status"></p>`:'';
-  const content = `<section aria-label="${esc(title)}">${plainRows(values)}<p class="note">${esc(row?.detail || 'No matching configured source is available. No source is inferred from an entity name.')}</p>${featureLink}<div class="topic-links">${row?.key==='control:summary'?'<button data-show-presets>Preset temperatures</button>':''}${nativeButton(row?.source?.entity)}<button data-dialog-settings>Readings and display</button></div>${message(statusMessage)}</section>`;
+  const supporting=(row?.statusDetails??[]).map(item=>`<section class="supporting-reading" aria-label="${esc(item.label)}"><strong>${esc(item.label)}</strong>${plainRows([{label:"Reading",value:item.value},{label:"Status",value:item.status},{label:"Source",value:sourceText(item.source)},{label:"Reported at",value:statusTimestamp(item.source.timestamp)}])}<p class="note">${esc(item.explanation)}</p></section>`).join('');
+  const content = `<section aria-label="${esc(title)}">${plainRows(values)}${supporting}<p class="note">${esc(row?.detail || 'No matching configured source is available. No source is inferred from an entity name.')}</p>${featureLink}<div class="topic-links">${row?.key==='control:summary'?'<button data-show-presets>Preset temperatures</button>':''}${nativeButton(row?.source?.entity)}<button data-dialog-settings>Readings and display</button></div>${message(statusMessage)}</section>`;
   return { title, html: standardShell({ view: 'telemetry', title, eyebrow: config.name || model.name || 'Thermostat', content }) };
 }
 
@@ -148,5 +150,5 @@ export function renderDialog({ kind = 'overview', model = {}, config = {}, rowKe
   const result = kind === 'telemetry' || kind === 'humidity' ? telemetry({ ...options, rowKey: kind === 'humidity' ? 'humidity' : rowKey })
     : kind === 'presets' ? presets(options) : kind === 'settings' ? settings(options) : kind==='readings'?readings(options):overview(options);
   const styles=result.html.startsWith('<dialog data-view="humidity"')?humidityDialogStyles:kind==='settings'?settingsDialogStyles:overviewDialogStyles;
-  return {...result,styles:styles+headerGlyphStyles};
+  return {...result,styles:styles+headerGlyphStyles+`.supporting-reading{margin-top:18px;padding-top:14px;border-top:1px solid rgba(128,145,163,.28)}.supporting-reading>strong{display:block;margin-bottom:10px;font-size:15px}`};
 }

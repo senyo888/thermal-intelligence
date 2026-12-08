@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Read VT 12’s optional Follow Device Changes switch through its Home Assistant registry identity while preserving earlier VT observations.
+- Add optional top-row status panels with reported reasons, supporting readings, source details and explicit unknown/stale states. [Configuration and limits](docs/status-panels.md).
+
 <a name="101"></a>
 
 ## 1.0.1 — 27 November 2026

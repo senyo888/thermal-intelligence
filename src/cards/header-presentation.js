@@ -42,7 +42,7 @@ export function compactHeader(model) {
 /** Compact visual content; full state and source stay in the accessible name and dialog. */
 export function headerPresentation(item) {
   const binary=typeof item.rawValue==='boolean'||['on','On','off','Off','true','false'].includes(item.rawValue);
-  const iconOnly=!!item.preset||item.group==='control'||states.has(item.kind)||item.vtKey==='auto_start_stop'||binary;
+  const iconOnly=item.kind==='status'||!!item.preset||item.group==='control'||states.has(item.kind)||item.vtKey==='auto_start_stop'||binary;
   const title=item.title||`${item.label??'Telemetry'}: ${item.value??'Unavailable'}${item.activityLabel?` · ${item.activityLabel}`:''}`;
   const uncertain=['unknown','unavailable','invalid','stale','unsupported'].includes(item.status);
   const preset=item.preset||(item.key==='control:house'?String(item.value).toLowerCase():null);

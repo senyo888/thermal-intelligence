@@ -2,6 +2,7 @@
 import { finiteNumber } from './config.js';
 import { buildTelemetry, readOwnPath } from './readings.js';
 import { VT_READINGS } from './vt-catalog.js';
+import { followReading } from './follow-reading.js';
 
 const get = (object,path) => readOwnPath(object,path).value;
 const present = value => ![null,undefined,'','unknown','unavailable'].includes(value);
@@ -82,10 +83,7 @@ export function buildVTReadings(hass, config, climate, now, connected) {
       if(row.status==='available' && row.value<0)row={...row,status:'invalid',value:null};
       row.estimated=key!=='device_power';
     }
-    if(key==='follow') {
-      const type=get(attrs,'configuration.type');
-      if(typeof type==='string'&&!['over_climate','over_climate_valve'].includes(type))row={...row,status:'unsupported',value:null,detail:'Follow underlying target applies to a VT controlling a climate entity.'};
-    }
+    if(key==='follow') row=followReading(row,hass,config,climate,now,connected);
     if(climate.provider?.kind!=='vtherm')row={...row,status:'unsupported',value:null,detail:'These readings require a Versatile Thermostat provider.'};
     row.detailRows??=details(key,attrs,connected&&row.status==='available');
     return {...row,icon:row.icon||spec.icon,vtKey:key,group:'vt',key:`vt:${key}`,topic:row.topic||'entity'};

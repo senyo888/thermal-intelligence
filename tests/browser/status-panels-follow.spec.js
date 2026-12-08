@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import {test,expect} from '@playwright/test';
+const card=page=>page.locator('thermal-intelligence-beta-card').first();
+const editor=page=>page.locator('#editor thermal-intelligence-beta-card-editor');
+async function setup(page) {
+  await page.goto('/');
+  await page.evaluate(()=>{
+    fixture.reset('vt',{telemetry:[],vt_telemetry:['follow'],status_panels:[{id:'cutoff',label:'Warm-room cutoff',icon:'mdi:thermometer-high',source:{entity:'sensor.fixture_protection',attribute:'limiting',max_age_seconds:60},states:[{value:true,label:'Limiting',tone:'warning'},{value:false,label:'Not limiting'}],future:{keep:true},details:[{label:'Reason',entity:'sensor.fixture_protection',attribute:'reason'},{label:'Threshold',entity:'sensor.fixture_protection',attribute:'threshold',kind:'temperature',unit:'°C'}]}]});
+    fixture.hass.states[fixture.config.entity].attributes.configuration={type:'over_climate',temperature_unit:'°C'};
+    fixture.hass.states['sensor.fixture_protection']={state:'ok',attributes:{limiting:true,reason:'Above threshold',threshold:22},last_updated:new Date().toISOString()};
+    fixture.hass.states['switch.fixture_follow']={state:'on',attributes:{}};
+    window.followEntries=[{entity_id:fixture.config.entity,platform:'versatile_thermostat',device_id:'example-vt'},{entity_id:'switch.fixture_follow',platform:'vtherm_follow_device_changes',device_id:'example-vt',translation_key:'follow_device_changes'}];
+    window.registryListeners=new Set();
+    fixture.hass.connection.subscribeEvents=async callback=>{registryListeners.add(callback);return()=>registryListeners.delete(callback);};
+    fixture.hass.callWS=async message=>{fixture.registryCalls.push(message);return message.type==='config/entity_registry/list'?structuredClone(followEntries):followEntries.find(row=>row.entity_id===message.entity_id);};
+    fixture.configure(fixture.config);fixture.refresh();
+  });
+  await expect(card(page).getByRole('button',{name:'Follow device changes: On',exact:true})).toBeVisible();
+}
+test.beforeEach(async({page})=>{page.errors=[];page.on('pageerror',error=>page.errors.push(error.message));});
+test.afterEach(async({page})=>{expect(page.errors).toEqual([]);expect(await page.evaluate(()=>fixture.calls)).toEqual([]);});
+
+test('status panel shows reasons and supporting evidence; expiry updates an open panel',async({page})=>{
+  await setup(page);await card(page).getByRole('button',{name:'Warm-room cutoff: Limiting',exact:true}).click();
+  const dialog=card(page).getByRole('dialog');await expect(dialog).toContainText('Above threshold');await expect(dialog).toContainText('22 °C');
+  await expect(dialog).toContainText('TI does not apply protection');
+  await page.evaluate(()=>{fixture.hass.states['sensor.fixture_protection'].attributes.threshold=null;fixture.refresh();});
+  await expect(dialog.getByRole('region',{name:'Threshold',exact:true})).toContainText('Unknown');
+  await page.evaluate(()=>{fixture.hass.states['sensor.fixture_protection'].last_updated=new Date(Date.now()-59000).toISOString();fixture.refresh();});
+  await expect(card(page).getByRole('button',{name:'Warm-room cutoff: Stale',exact:true})).toBeVisible({timeout:5000});
+  await expect(dialog).toContainText('Older than the configured maximum age');
+});
+test('Follow invalidates on plugin removal and recovers through a fresh session without services',async({page})=>{
+  await setup(page);
+  await page.evaluate(()=>{followEntries.pop();for(const listener of registryListeners)listener({data:{action:'remove',entity_id:'switch.fixture_follow'}});});
+  await expect(card(page).getByRole('button',{name:/Follow underlying target: Unknown/})).toBeVisible();
+  await card(page).getByRole('button',{name:/Follow underlying target: Unknown/}).click();
+  await expect(card(page).getByRole('dialog')).toContainText('No matching plugin switch');
+  await page.evaluate(()=>{followEntries.push({entity_id:'switch.fixture_follow',platform:'vtherm_follow_device_changes',device_id:'example-vt',unique_id:'new_follow_device_changes'});fixture.hass.connection.socket={};fixture.hass.states['switch.fixture_follow'].state='off';fixture.refresh();});
+  await expect(card(page).getByRole('button',{name:'Follow device changes: Off',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>fixture.registryCalls.every(call=>['config/entity_registry/list','config/entity_registry/get'].includes(call.type)))).toBe(true);
+});
+test('visual editor creates and edits panels while preserving unknown fields and other cards',async({page})=>{
+  await setup(page);await page.evaluate(()=>fixture.addCard(structuredClone(fixture.config)));
+  const e=editor(page);await e.locator('details[data-section="sources"] > summary').click();
+  await e.locator('details[data-section="status-panels"] > summary').click();
+  await e.getByLabel('Panel label',{exact:true}).fill('Room protection');await e.getByLabel('Panel label',{exact:true}).press('Tab');
+  await expect(card(page).getByRole('button',{name:'Room protection: Limiting',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>fixture.cards[1].config.status_panels[0].label)).toBe('Warm-room cutoff');
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].future)).toEqual({keep:true});
+  await e.getByRole('button',{name:'Add status panel',exact:true}).click();
+  expect(await page.evaluate(()=>fixture.config.status_panels.map(panel=>panel.id))).toEqual(['cutoff','status_1']);
+  await e.getByRole('button',{name:'Add supporting reading',exact:true}).last().click();
+  expect(await page.evaluate(()=>fixture.config.status_panels[1].details)).toEqual([{label:'Reading 1',entity:'',kind:'custom'}]);
+});
+test('malformed panel YAML remains editable without emitting or discarding configuration',async({page})=>{
+  await setup(page);
+  for(const status_panels of ['bad',[{id:'bad',label:'Bad',source:null}],[{id:'bad',label:'Bad',source:{entity:''},states:'bad'}]]){
+    await page.evaluate(status_panels=>{fixture.events=[];fixture.editor.setConfig({...fixture.config,status_panels});},status_panels);
+    await expect(editor(page).getByRole('alert')).toBeVisible();
+    expect(await page.evaluate(()=>fixture.events)).toEqual([]);
+    expect(await page.evaluate(()=>fixture.editor._draft.status_panels)).toEqual(status_panels);
+  }
+  await page.evaluate(()=>fixture.editor.setConfig(fixture.config));await expect(editor(page).getByRole('alert')).toBeHidden();
+});
+for(const [name,width] of [['phone',390],['tablet',768],['desktop',1440]])test(`status panel layout at ${name} width`,async({page})=>{
+  await page.setViewportSize({width,height:1000});await setup(page);
+  await card(page).getByRole('button',{name:'Warm-room cutoff: Limiting',exact:true}).click();
+  const dialog=card(page).getByRole('dialog');await expect(dialog).toBeVisible();
+  const bounds=await dialog.boundingBox();expect(bounds.x).toBeGreaterThanOrEqual(0);expect(bounds.x+bounds.width).toBeLessThanOrEqual(width);
+  expect(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+  await page.screenshot({path:test.info().outputPath(`status-panel-${name}.png`)});
+});

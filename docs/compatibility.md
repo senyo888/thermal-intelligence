@@ -1,5 +1,9 @@
 # Compatibility
 
+## Unreleased VT 12 display support
+
+Development source recognises the optional VT 12 Follow plugin through its Home Assistant registry identity and adds read-only status panels. Synthetic model/browser checks cover their observation and configuration boundaries; the new module has not been installed or tested against live heating. The published v1.0.1 module still expects the older core Follow attribute. See [setup, source requirements and limits](status-panels.md).
+
 ## 1.0.1 package
 
 [Thermal Intelligence v1.0.1](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.1) was published on 27 November 2026 from [`b9150b7`](https://github.com/senyo888/thermal-intelligence/commit/b9150b79bbc378af5542e39b6ee42de730d6dcfd). All three public downloads matched the package built from that commit.
