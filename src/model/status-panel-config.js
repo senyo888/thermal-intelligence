@@ -45,6 +45,9 @@ function source(row) {
   if (row.max_age_seconds !== undefined && (typeof row.max_age_seconds !== 'number' || !Number.isFinite(row.max_age_seconds) || row.max_age_seconds <= 0)) throw Error('Status maximum age must be a positive number.');
 }
 
+// The editor may retain malformed JSON drafts, but must not evaluate accessors to copy them.
+export function assertStatusPanelData(value) { plain(value); }
+
 /** Bounded display-only data. Unknown plain fields survive; no executable actions. */
 export function normalizeStatusPanels(value) {
   plain(value);

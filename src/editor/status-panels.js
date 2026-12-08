@@ -16,17 +16,19 @@ export function statusPanelsEditor(editor, states) {
     return section;
   }
   const change=(path,value,rerender=false)=>editor._change(path,value,{rerender,open:'status-panels'});
+  const current=path=>path.reduce((value,key)=>value?.[key],editor._draft);
+  const currentRows=path=>current(path)??[];
   const field=(parent,label,path,value,options={},required=false)=>parent.append(editor._field(label,path.join('.'),value,{
     ...options,onChange:next=>change(path,next===''&&!required?undefined:next,options.rerender===true),
   }));
-  const remove=(parent,label,path,rows,index)=>parent.append(editor._button(label,'remove-status-item',()=>change(path,rows.filter((_,i)=>i!==index),true),{row:path.join('.')}));
+  const remove=(parent,label,path,rows,index)=>parent.append(editor._button(label,'remove-status-item',()=>change(path,currentRows(path).filter((_,i)=>i!==index),true),{row:path.join('.')}));
   function labels(parent,path,rows=[]) {
     const group=node('details');group.dataset.section=path.join('.');group.open=editor._sections.get(group.dataset.section)??false;group.append(node('summary','','Status labels'));
     group.append(node('p','hint','Match exact reported values. Unknown, unavailable and stale readings keep their status. Unrecognised values show Unknown. Without labels, the reported value is shown.'));
     rows.forEach((row,index)=>{
       const base=[...path,index],grid=node('div','grid');
       const type=typeof row.value;
-      grid.append(editor._field('Value type',[...base,'value-type'].join('.'),type,{options:[['string','Text'],['boolean','Boolean'],['number','Number']],onChange:value=>change([...base,'value'],value==='boolean'?true:value==='number'?0:String(row.value),true)}));
+      grid.append(editor._field('Value type',[...base,'value-type'].join('.'),type,{options:[['string','Text'],['boolean','Boolean'],['number','Number']],onChange:value=>change([...base,'value'],value==='boolean'?true:value==='number'?0:String(current([...base,'value'])),true)}));
       if(type==='boolean') grid.append(editor._field('Reported value',[...base,'value'].join('.'),String(row.value),{options:[['true','true'],['false','false']],onChange:value=>change([...base,'value'],value==='true')}));
       else field(grid,'Reported value',[...base,'value'],row.value,{type:type==='number'?'number':'text'},true);
       field(grid,'Display label',[...base,'label'],row.label,{},true);
@@ -35,6 +37,7 @@ export function statusPanelsEditor(editor, states) {
       remove(grid,'Remove label',path,rows,index);group.append(grid);
     });
     group.append(editor._button('Add status label','add-status-label',()=>{
+      const rows=currentRows(path);
       let n=1;while(rows.some(row=>row.value===`state_${n}`))n++;
       change(path,[...rows,{value:`state_${n}`,label:`State ${n}`,tone:'neutral'}],true);
     },{disabled:rows.length>=32,row:path.join('.')}));
@@ -67,10 +70,13 @@ export function statusPanelsEditor(editor, states) {
       source(item,path,detail,'Supporting reading');labels(item,[...path,'states'],detail.states);
       remove(item,'Remove supporting reading',[...base,'details'],details,position);box.append(item);
     });
-    box.append(editor._button('Add supporting reading','add-status-detail',()=>change([...base,'details'],[...details,{label:`Reading ${details.length+1}`,entity:'',kind:'custom'}],true),{disabled:details.length>=12,row:String(index)}));
+    box.append(editor._button('Add supporting reading','add-status-detail',()=>{
+      const details=currentRows([...base,'details']);change([...base,'details'],[...details,{label:`Reading ${details.length+1}`,entity:'',kind:'custom'}],true);
+    },{disabled:details.length>=12,row:String(index)}));
     remove(box,'Remove panel',['status_panels'],panels,index);section.append(box);
   });
   section.append(editor._button('Add status panel','add-status-panel',()=>{
+    const panels=currentRows(['status_panels']);
     let n=1;while(panels.some(panel=>panel.id===`status_${n}`))n++;
     change(['status_panels'],[...panels,{id:`status_${n}`,label:`Status ${n}`,icon:'mdi:information-outline',source:{entity:'',kind:'custom'},details:[]}],true);
   },{disabled:panels.length>=16}));
