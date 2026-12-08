@@ -77,7 +77,8 @@ export function statusPanelsEditor(editor, states) {
   });
   section.append(editor._button('Add status panel','add-status-panel',()=>{
     const panels=currentRows(['status_panels']);
-    let n=1;while(panels.some(panel=>panel.id===`status_${n}`))n++;
+    const retainedKeys=['hidden','order'].flatMap(key=>Array.isArray(editor._draft.header_icons?.[key])?editor._draft.header_icons[key]:[]);
+    let n=1;while(panels.some(panel=>panel.id===`status_${n}`)||retainedKeys.includes(`status:status_${n}`))n++;
     change(['status_panels'],[...panels,{id:`status_${n}`,label:`Status ${n}`,icon:'mdi:information-outline',source:{entity:'',kind:'custom'},details:[]}],true);
   },{disabled:panels.length>=16}));
   return section;

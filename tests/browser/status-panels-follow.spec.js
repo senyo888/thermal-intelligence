@@ -83,6 +83,28 @@ test('malformed panel YAML remains editable without emitting or discarding confi
   }
   await page.evaluate(()=>fixture.editor.setConfig(fixture.config));await expect(editor(page).getByRole('alert')).toBeHidden();
 });
+test('new panel IDs do not inherit retained visibility or ordering from removed panels',async({page})=>{
+  await setup(page);
+  await page.evaluate(()=>{fixture.editor.setConfig({...fixture.config,status_panels:[],header_icons:{hidden:['status:status_1'],order:['status:status_2'],future:{keep:true}}});});
+  const e=editor(page);await e.locator('details[data-section="sources"] > summary').click();await e.locator('details[data-section="status-panels"] > summary').click();
+  await e.getByRole('button',{name:'Add status panel',exact:true}).click();
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].id)).toBe('status_3');
+  await expect(card(page).getByRole('button',{name:'Status 3: Disabled',exact:true})).toBeVisible();
+  expect(await page.evaluate(()=>fixture.config.header_icons)).toEqual({hidden:['status:status_1'],order:['status:status_2'],future:{keep:true}});
+});
+test('status expiry and Follow registry invalidation update icons during a captured dial draft',async({page})=>{
+  await page.clock.install({time:new Date('2026-12-01T12:00:00Z')});await page.clock.pauseAt(new Date('2026-12-01T12:00:01Z'));await setup(page);
+  await page.evaluate(()=>{fixture.configure({...fixture.config,status_panels:fixture.config.status_panels.map(panel=>({...panel,source:{...panel.source,max_age_seconds:1}}))});fixture.refresh();});
+  const marker=card(page).locator('[data-marker="temperature"]');await expect(marker).toBeEnabled();
+  const box=await marker.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.mouse.move(box.x+box.width/2+12,box.y+box.height/2+6,{steps:3});
+  const before=await card(page).evaluate(host=>{window.heldStatus={marker:host.shadowRoot.querySelector('[data-marker]'),icon:host.shadowRoot.querySelector('[data-telemetry-key="status:cutoff"]')};return {value:host._draft,pointer:host._drag?.pointer};});
+  expect(before.pointer).toEqual(expect.any(Number));await page.clock.runFor(1100);
+  await expect(card(page).getByRole('button',{name:'Warm-room cutoff: Stale',exact:true})).toBeVisible();
+  await page.evaluate(()=>{followEntries.pop();for(const callback of registryListeners)callback({data:{action:'remove',entity_id:'switch.fixture_follow'}});});
+  await expect(card(page).getByRole('button',{name:/Follow underlying target: Unknown/})).toBeVisible();
+  expect(await card(page).evaluate(host=>({sameMarker:heldStatus.marker===host.shadowRoot.querySelector('[data-marker]'),sameIcon:heldStatus.icon===host.shadowRoot.querySelector('[data-telemetry-key="status:cutoff"]'),value:host._draft,pointer:host._drag?.pointer,captured:heldStatus.marker.hasPointerCapture(host._drag?.pointer)}))).toEqual({sameMarker:true,sameIcon:true,value:before.value,pointer:before.pointer,captured:true});
+  await page.keyboard.press('Escape');await page.mouse.up();
+});
 for(const [name,width] of [['phone',390],['tablet',768],['desktop',1440]])test(`status panel layout at ${name} width`,async({page})=>{
   await page.setViewportSize({width,height:1000});await setup(page);
   await card(page).getByRole('button',{name:'Warm-room cutoff: Limiting',exact:true}).click();

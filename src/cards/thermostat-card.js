@@ -255,15 +255,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
       surface.dataset.arcReason = arc?.reason || 'unavailable';
     }
     for (const circle of this.shadowRoot.querySelectorAll('[data-response-arc]')) circle.setAttribute('stroke', colour);
-    // Refresh expiring control evidence without replacing the captured dial or controls.
-    const indicator = this._view.querySelector('[data-telemetry-key="control:summary"]');
-    const control = compactHeader(model).find(row=>row.key==='control:summary');
-    if (indicator && control) {
-      const presentation = headerPresentation(control);
+    // Refresh observations in place without replacing the captured dial, buttons or controls.
+    const observations = new Map(compactHeader(model).map(row=>[row.key,row]));
+    for (const indicator of this._view.querySelectorAll('[data-telemetry-key]')) {
+      const observation = observations.get(indicator.dataset.telemetryKey);
+      if (!observation) continue;
+      const presentation = headerPresentation(observation);
       indicator.title = presentation.title;
       indicator.setAttribute('aria-label', presentation.title);
       indicator.style.setProperty('--telemetry-colour', presentation.colour);
-      indicator.dataset.activity = control.activity ?? 'unknown';
+      indicator.dataset.activity = observation.activity ?? 'unknown';
       indicator.innerHTML = presentation.content;
     }
     this._viewHTML = null;
