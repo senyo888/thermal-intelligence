@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { validHumidityBands, legacyHumidityBands } from './humidity.js';
 import { VT_READINGS } from './vt-catalog.js';
+import { normalizeStatusPanels } from './status-panel-config.js';
 
 export const LEGACY_CARD_TAG = 'thermal-intelligence-beta-card';
 export const LEGACY_EDITOR_TAG = 'thermal-intelligence-beta-card-editor';
@@ -50,6 +51,8 @@ export function assertConfigAuthorityData(raw) {
     return descriptor?.value;
   };
   const schema = data(raw, 'schema_version'), mapping = data(raw, 'mapped_controls');
+  const panels = data(raw, 'status_panels');
+  if (panels !== undefined) normalizeStatusPanels(panels);
   // Schema-1 blobs are inert. Walk only recognized schema-2 fields, never unrelated
   // future settings. JSON-shaped malformed rows still reach row-local validation.
   if (schema !== 2) return;
@@ -123,6 +126,7 @@ export function normalizeConfig(raw) {
   // Retain a saved prototype setting for round trips; the source UI uses background.
   if (raw.theme !== undefined && !['auto', 'light', 'dark'].includes(raw.theme)) throw new Error('Legacy theme must be auto, light or dark.');
   const result = { ...raw, type: CARD_TYPE, schema_version: schemaVersion ?? SCHEMA_VERSION, entity, adapter, background };
+  if (raw.status_panels !== undefined) result.status_panels = normalizeStatusPanels(raw.status_panels);
   if (Object.hasOwn(raw, 'mapped_controls')) result.mapped_controls = snapshotMapping(raw.mapped_controls);
   for (const key of ['trend_entity', 'humidity_entity', 'valve_position_entity']) {
     if (raw[key] !== undefined && (typeof raw[key] !== 'string' || (raw[key] !== '' && (!ENTITY.test(raw[key]) || !raw[key].startsWith('sensor.'))))) {

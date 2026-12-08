@@ -1,5 +1,7 @@
 # Card configuration
 
+Development source also adds [status panels and VT 12 Follow observations](status-panels.md). These additions are unreleased and are not in the v1.0.1 download.
+
 This reference covers the [v1.0.1 Thermostat card](v1.0.1.md). For a guided first room, follow the [settings walkthrough](wiki/Configuration.md). If your picker shows **· RC** or **· Beta**, check the installed version before choosing an [earlier version’s guide](migration.md).
 
 ## What you need

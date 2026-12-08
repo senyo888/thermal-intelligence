@@ -1,5 +1,9 @@
 # Provider and observation contracts
 
+## Unreleased Follow plugin observation
+
+When the core Follow attribute is absent, development source uses the `vtherm_follow_device_changes` registry platform, the selected VT device and the plugin switch role to verify one eligible source. Multiple matching switches or VT climates on that device are ambiguous. The switch state is read separately; missing or restored state never means Off. A registry subscription precedes the list read, and registry/session changes invalidate old proof. This route is observation only. [Configuration and limits](status-panels.md).
+
 The [v1.0.1 card configuration](card-configuration.md) supports a standard Home Assistant climate entity, optional Versatile Thermostat (VT) response inputs and mapped control-source evidence. The [compatibility record](compatibility.md#101-package) identifies the scenarios exercised on each build.
 
 The adapter references below identify the Home Assistant 2026.10.0 climate API, VT 10.5.1 attributes and the VT 10.6.5 auto start/stop feature. Unit tests use synthetic entities.

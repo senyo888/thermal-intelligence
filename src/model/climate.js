@@ -20,7 +20,7 @@ function activityFor(state, provider, available, connected) {
   return { label: `${reported.charAt(0).toUpperCase()}${reported.slice(1)} (reported)`, detail: 'Thermostat-reported activity; physical heat delivery is not verified.' };
 }
 
-export function buildModel(hass, rawConfig, identity = null, { now = Date.now() } = {}) {
+export function buildModel(hass, rawConfig, identity = null, { now = Date.now(), followSource = null } = {}) {
   const config = normalizeConfig(rawConfig);
   const state = own(hass?.states, config.entity) ? hass.states[config.entity] : null;
   const attributes = state?.attributes ?? {};
@@ -70,7 +70,7 @@ export function buildModel(hass, rawConfig, identity = null, { now = Date.now() 
     if (typeof version === 'string' && version.trim()) provider.version = version;
   }
   const current = number(attributes, 'current_temperature');
-  const presentation = buildSourceTelemetry(hass, config, { entity: config.entity, attrs: attributes, state: state?.state ?? null, action: available ? attr(attributes, 'hvac_action') ?? null : null, provider, ready, available, current, unit, min, max, ranged, keys, targets, choices }, now, connected);
+  const presentation = buildSourceTelemetry(hass, config, { entity: config.entity, followSource, attrs: attributes, state: state?.state ?? null, action: available ? attr(attributes, 'hvac_action') ?? null : null, provider, ready, available, current, unit, min, max, ranged, keys, targets, choices }, now, connected);
   return {
     entity: config.entity, name: config.name || attr(attributes, 'friendly_name') || config.entity || 'Thermal Intelligence',
     provider, connected, available, ready, readiness, unit, min, max, step, stepSource,
