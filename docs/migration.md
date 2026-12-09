@@ -42,6 +42,12 @@ For an installer-managed installation, follow the recovery procedure for that in
 <a id="beta6-optional-switch-configuration"></a>
 <a id="version-notes"></a>
 
+## Preparing for v1.0.2
+
+v1.0.2 is not published yet. Its new Follow display uses the optional Versatile Thermostat v12 plugin and its status panels require the new module. An older explicit Follow telemetry row may still point to the removed core attribute. Preserve the saved configuration, verify the new plugin-backed VT reading, then hide or remove only that obsolete row. [Existing Follow mappings](status-panels.md#existing-explicit-follow-mappings).
+
+Returning to v1.0.1 requires the previous module and matching configuration. It cannot display v1.0.2 status panels or automatically recognise the new Follow plugin. Keep separately owned legacy TI resources in place.
+
 ## Historical migration notes
 
 Earlier prereleases had version-specific configuration and rollback requirements. The picker suffix identified the release channel. Check the exact installed version before consulting an archived guide. The following records describe those earlier builds.

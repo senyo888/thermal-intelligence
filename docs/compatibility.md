@@ -1,5 +1,11 @@
 # Compatibility
 
+## Prepared v1.0.2 candidate
+
+The unreleased v1.0.2 candidate module is 285,228 bytes with SHA-256 `03fff3cdd3a13ae30bc91d9cd29cc0a20519f0363f10c1d97ff12950da0c576a`. Its package and card-registration version are 1.0.2. Compared with the earlier development module below, the only byte changes are three version strings; its runtime logic is unchanged.
+
+On 9 December 2026, this versioned candidate passed 213 unit and 271 synthetic Chromium browser checks, including phone, tablet and desktop layouts. Packaging, Marketplace metadata and release-tooling regression checks also passed. These are offline checks. The v1.0.2 bytes have not completed a live installation, update/rollback or Follow transition check; earlier observations remain bound to their original module. There is no published v1.0.2 download yet.
+
 ## Unreleased VT 12 display support
 
 Development source recognises the optional VT 12 Follow plugin through its Home Assistant registry identity and adds read-only status panels. Synthetic model/browser checks cover their observation and configuration boundaries. The dated manual checks below cover the exact development module, including passive VT 12 Follow display. Live control and physical heating have not been tested for this module. The published v1.0.1 module still expects the older core Follow attribute. See [setup, source requirements and limits](status-panels.md) and the [draft v1.0.2 release note](v1.0.2.md).
@@ -8,7 +14,7 @@ On 8 December 2026, the development module from [`4b9abae`](https://github.com/s
 
 Later on 8 December, the same module passed bounded passive checks on Home Assistant 2026.12.1 with VT 12.0.0 across three existing trial cards. Two plugin-backed Follow readings displayed Off; the detail panel identified the matching plugin switch and its read-only meaning. Fresh-document rendering, reload, health details and editor cancellation passed. Saved card configuration and thermostat mode, preset and target stayed unchanged. The task issued no heating commands; independent observation also retained unrelated household activity rather than treating the environment as idle. A mapped valve sensor became unavailable before the update and remained explicitly unavailable, separate from VT readiness and the frontend result.
 
-Both checks used an immutable manual module and its licence, with the published Marketplace release files retained. They do not establish named-release selection, Marketplace installation of this development build, live Follow On/Off transitions, physical heating, backup restoration or a formal soak. Package metadata still reads 1.0.1; identify this unreleased build by its commit and hash, not by the version label alone. Any later package with different bytes needs its own acceptance evidence.
+Both checks used an immutable manual module and its licence, with the published Marketplace release files retained. They do not establish named-release selection, Marketplace installation of this development build, live Follow On/Off transitions, physical heating, backup restoration or a formal soak. That earlier development module identifies itself as 1.0.1; identify it by its commit and hash, not by the version label alone. Any later package with different bytes needs its own acceptance evidence.
 
 ## 1.0.1 package
 
