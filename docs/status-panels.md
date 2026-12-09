@@ -10,6 +10,8 @@ Select **Follow** in the card’s VT readings. When the older core attribute is 
 
 Older VT entities continue to use `vtherm_over_climate.follow_underlying_temp_change` when it is present, including when that value is unknown. Registry changes and reconnects discard earlier plugin identity evidence before checking again.
 
+For setup, install and configure the optional plugin using its own instructions, then check its switch in Home Assistant. In TI, choose **Edit dashboard → Edit card → Readings and icons → Top row icon settings**, enable the VT **Follow underlying target** reading and save. Once the plugin source is verified, the icon is labelled **Follow device changes**. Open it to inspect the source. Off means the verified switch currently reports Off; Unknown means TI cannot establish a current value. Selecting or opening this reading never switches Follow on or off.
+
 ## A status icon with supporting readings
 
 In **Edit card → Readings and icons → Status panels**, add a panel, choose its existing entity and optional attribute, then add supporting readings. Open the icon to see its reported state, explanation, source and update time. **Top row icon settings** controls its visibility and order separately on each card.
@@ -69,4 +71,4 @@ Limits are 16 panels, 12 supporting readings per panel and 32 labels per reading
 
 ## Validation boundary
 
-Automated source and browser fixtures cover legacy and plugin Follow, identity ambiguity, reconnects, missing/stale observations, editor round trips and phone/tablet/desktop rendering. These are frontend checks. [Dated manual Lab checks](compatibility.md#unreleased-vt-12-display-support) identify the exact installed development module and its separate coverage. Live VT 12 browser/control acceptance and physical heating remain unverified.
+Automated source and browser fixtures cover legacy and plugin Follow, identity ambiguity, reconnects, missing/stale observations, editor round trips and phone/tablet/desktop rendering. These are frontend checks. [Dated manual checks](compatibility.md#unreleased-vt-12-display-support) identify the exact development module: VT 11 legacy display and VT 12 plugin-reported Off were observed in separate environments. Live Follow transitions, thermostat control, physical heating and Marketplace installation of this build remain unverified. The [v1.0.2 release note](v1.0.2.md) is a draft; no v1.0.2 download is available yet.

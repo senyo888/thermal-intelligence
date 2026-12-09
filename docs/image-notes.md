@@ -9,6 +9,10 @@ Installation images use assisted image editing for anonymisation and were visual
 
 The header is generated presentation artwork, not a screenshot. Documentation and artwork are subject to the separate [reuse terms](licensing-options.md).
 
+## Draft version 1.0.2 release header
+
+The [v1.0.2 draft release header](../assets/presentation/thermal-intelligence-v1.0.2-draft-header.png) is a separate ImageGen-assisted version of the existing TI brand artwork. It identifies VT 12 Follow and clearer room status and is explicitly marked **Draft · Unreleased**. It is presentation artwork, not a dashboard screenshot or evidence of release availability. The README and website retain their unversioned brand header.
+
 ## Version 1.0.1 release header
 
 The [Marketplace release header](../assets/presentation/thermal-intelligence-v1.0.1-release-header.png) pairs the TI logo with an illustrated Schedule calendar and Eco leaf. The dimensional icons and thermal contours are release artwork. The card itself applies a soft glow to the confirmed control source.

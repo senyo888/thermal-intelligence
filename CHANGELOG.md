@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+[Draft v1.0.2 release note — VT 12 Follow and clearer room status](docs/v1.0.2.md). This is a proposed release, not a published package.
+
 - Read VT 12’s optional Follow Device Changes switch through its Home Assistant registry identity while preserving earlier VT observations.
 - Add optional top-row status panels with reported reasons, supporting readings, source details and explicit unknown/stale states. [Configuration and limits](docs/status-panels.md).
 
