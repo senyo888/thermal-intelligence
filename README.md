@@ -6,7 +6,7 @@
 
 [![Star Thermal Intelligence on GitHub](https://img.shields.io/github/stars/senyo888/thermal-intelligence?style=flat&label=Star%20TI&color=2e724e&logo=github&logoColor=white)](https://github.com/senyo888/thermal-intelligence) [![Share feedback on GitHub](https://img.shields.io/badge/Feedback-396b92)](https://github.com/senyo888/thermal-intelligence/issues/new/choose) [![Support development on GitHub Sponsors](https://img.shields.io/badge/Support-934e78?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
 
-*If TI is useful on your dashboard, a GitHub star is a welcome show of support.*
+*If TI is useful on your dashboard, consider giving it a GitHub star to help other Home Assistant users find it.*
 
 [![Latest published release](https://img.shields.io/github/v/release/senyo888/thermal-intelligence?label=Release&color=725691)](https://github.com/senyo888/thermal-intelligence/releases/latest) [![Latest published package manifest version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2Fsenyo888%2Fthermal-intelligence%2Freleases%2Flatest%2Fdownload%2Fmanifest.json&query=%24.version&label=Manifest&color=536b87)](https://github.com/senyo888/thermal-intelligence/releases/latest/download/manifest.json) [![Marketplace Dashboard card](https://img.shields.io/badge/Marketplace-Dashboard-41BDF5?logo=homeassistant&logoColor=white)](docs/marketplace.md) [![Software licence GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
 
