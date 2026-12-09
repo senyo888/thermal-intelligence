@@ -91,7 +91,7 @@ Choose the provider readings you want in **Top row icon settings → VT readings
 | Manual / automatic window | `window_manager.window_state` / `window_manager.window_auto_state`, with the corresponding configuration flag |
 | Motion / Presence | `motion_manager.motion_state` / `presence_manager.presence_state`, with configured input health |
 | Power management | `power_manager.overpowering_state` with `is_power_configured` |
-| Follow | `vtherm_over_climate.follow_underlying_temp_change`; unsupported for known non-climate VT types |
+| Follow | Legacy `vtherm_over_climate.follow_underlying_temp_change` when present; unreleased source otherwise observes the verified VT 12 plugin switch. Unsupported for known non-climate VT types. [Plugin contract](#unreleased-follow-plugin-observation). |
 | Humidity | Explicit direct mapping (including empty disable), otherwise existing typed mapping, then a provider-declared input or `current_humidity` |
 
 Energy and power estimates do not depend on the power-limiting configuration flag. Compatible live units are required; units are neither inferred nor converted. Negative consumption/power observations are invalid. Estimated values retain their attribution in the header and details. Configured device power is not a meter observation.

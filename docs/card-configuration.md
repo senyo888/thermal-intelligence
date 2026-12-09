@@ -78,7 +78,7 @@ The runtime page is a draft workspace. **Copy configuration** copies the complet
 | `window`, `window_auto` | Separate physical-input and automatic window states |
 | `motion`, `presence` | Accepted Motion and Presence states, with their distinct meanings |
 | `power_management` | Provider-reported power limiting |
-| `follow` | Follow underlying target, read-only |
+| `follow` | Legacy Follow underlying target, or verified VT 12 plugin Follow device changes; read-only. [Setup](status-panels.md#follow-on-vt-12). |
 | `humidity` | Explicit humidity mapping or provider-declared humidity source |
 | `external_temperature` | Outside temperature last accepted by VT, with its own receipt time |
 | `auto_start_stop` | Configured/enabled state and automatic-stop detection |
