@@ -521,3 +521,11 @@ footer p {
 .guide details { margin-bottom: 1.5rem; padding: 0 1rem; }
 .guide summary { padding-left: 0; padding-right: 0; }
 .navigation nav a[aria-current="page"] { color: #fff; text-decoration: underline; }
+
+@media (max-width: 600px) {
+  .guide th:first-child, .guide td:first-child {
+    width: 38%;
+    min-width: 8rem;
+    overflow-wrap: normal;
+  }
+}
