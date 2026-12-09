@@ -12,6 +12,12 @@ Older VT entities continue to use `vtherm_over_climate.follow_underlying_temp_ch
 
 For setup, install and configure the optional plugin using its own instructions, then check its switch in Home Assistant. In TI, choose **Edit dashboard → Edit card → Readings and icons → Top row icon settings**, enable the VT **Follow underlying target** reading and save. Once the plugin source is verified, the icon is labelled **Follow device changes**. Open it to inspect the source. Off means the verified switch currently reports Off; Unknown means TI cannot establish a current value. Selecting or opening this reading never switches Follow on or off.
 
+### Existing explicit Follow mappings
+
+An older **Find VT sources** selection may have saved a separate telemetry row pointing to `vtherm_over_climate.follow_underlying_temp_change`. That attribute is absent in Versatile Thermostat v12, so the old row remains Unavailable. TI preserves the explicit mapping rather than silently switching its source.
+
+Keep a copy of the card configuration for rollback. Enable the VT **Follow underlying target** reading as described above and open its icon to verify the plugin source. You can then hide or remove only the obsolete explicit Follow telemetry row in the dashboard editor, leaving the new VT reading enabled. This avoids two Follow icons and does not turn the plugin on or off. Older Versatile Thermostat installations can retain their working explicit mapping.
+
 ## A status icon with supporting readings
 
 In **Edit card → Readings and icons → Status panels**, add a panel, choose its existing entity and optional attribute, then add supporting readings. Open the icon to see its reported state, explanation, source and update time. **Top row icon settings** controls its visibility and order separately on each card.
