@@ -4,7 +4,7 @@ These additions are development source, not part of the published v1.0.1 package
 
 ## Follow on VT 12
 
-[VT 12.0.0](https://github.com/jmcollin78/versatile_thermostat/releases/tag/12.0.0) moved Follow out of VT core into the optional [VTherm Follow Device Changes integration](https://github.com/jmcollin78/vtherm_follow_device_changes). The plugin follows device temperature and HVAC mode changes.
+[Versatile Thermostat v12.0.0](https://github.com/jmcollin78/versatile_thermostat/releases/tag/12.0.0) moved **Follow underlying temperature changes** out of its core into the optional [VTherm Follow Device Changes integration](https://github.com/jmcollin78/vtherm_follow_device_changes). The plugin follows device temperature and HVAC mode changes.
 
 Select **Follow** in the card’s VT readings. When the older core attribute is absent, TI looks for the plugin’s switch on the selected VT device using Home Assistant’s entity registry. Renamed switches work; similar names on other devices do not qualify. A missing, disabled, ambiguous or unavailable source stays explicit. No plugin means no verified Follow state, rather than Off. TI does not install, enable or operate the plugin.
 
