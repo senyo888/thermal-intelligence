@@ -27,7 +27,7 @@ The small LED is a shortcut to the thermostat’s health and request evidence. I
 
 Tap the LED to open **Thermostat overview**. Its sections separate temperatures and limits, control source and modes, provider and readiness, activity and confirmation, and temperature-response evidence when configured. Press and hold to open the registered device’s Home Assistant settings; if that device cannot be identified, TI opens thermostat details instead.
 
-The LED describes the evidence available to the card. Green does not verify physical heating, sensor accuracy or continuing control ownership. Individual top-row readings and custom status panels also retain their own status; their colours do not directly set the health LED. Opening the overview sends no thermostat command.
+The LED describes the evidence available to the card. Green does not verify physical heating, sensor accuracy or continuing control ownership. Each top-row reading has its own status. In the v1.0.2 candidate, a custom panel can show a cutoff as Limiting while the health LED stays green. Tap the cutoff icon for its reason, or the LED for thermostat readiness. Opening the overview sends no thermostat command.
 
 **Clear provider details.** When VT explicitly reports no optional Off reason or Mode reason, the overview shows **None reported**. Missing, unknown, unavailable or malformed observations still need attention. Readiness and command guards are unchanged.
 
