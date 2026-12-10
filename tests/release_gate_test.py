@@ -59,7 +59,7 @@ class ReviewTests(unittest.TestCase):
     def test_rules_reject_other_creators_deletions_and_unattested_drift(self, api):
         actor = {"actor_id": 17, "actor_type": "Integration", "bypass_mode": "always"}
         policies = [
-            {"id": i, "target": "tag", "enforcement": "active", "updated_at": "revision-1",
+            {"id": i, "target": "tag", "enforcement": "active", "updated_at": "2026-01-02T03:04:05.123456789+00:00",
              "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
              "rules": [{"type": kind} for kind in kinds], "bypass_actors": actors}
             for i, kinds, actors in [(1, ["creation"], [actor]), (2, ["update", "deletion"], [])]]
@@ -70,10 +70,22 @@ class ReviewTests(unittest.TestCase):
             gate.check_tag_rules("17")
         for row in policies:
             del row["bypass_actors"]
+            row["updated_at"] = "2026-01-02T03:04:05.123456789Z"
         self.assertEqual(gate.check_tag_rules("17", original), original)
-        policies[1]["updated_at"] = "revision-2"
+        policies[1]["updated_at"] = "2026-01-02T03:04:05.123456788Z"
         with self.assertRaises(ValueError):
             gate.check_tag_rules("17", original)
+
+    def test_existing_utc_revision_pins_keep_their_identity_and_precision(self):
+        original = [17, "2026-01-02T03:04:05.1200+00:00"]
+        canonical = [17, "2026-01-02T03:04:05.12Z"]
+        self.assertEqual(gate.canonical_rule_revision(original), canonical)
+        self.assertEqual(gate.canonical_rule_revision(canonical), canonical)
+        self.assertNotEqual(gate.canonical_rule_revision([18, original[1]]), canonical)
+        for invalid in (None, [True, original[1]], [17, None], [17, "2026-02-30T03:04:05Z"],
+                        [17, "2026-01-02T03:04:05"], [17, "2026-01-02T03:04:05-00:00"]):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                gate.canonical_rule_revision(invalid)
 
     @patch.dict(gate.os.environ, {"GITHUB_RUN_ID": "42"})
     @patch.object(gate, "api")
