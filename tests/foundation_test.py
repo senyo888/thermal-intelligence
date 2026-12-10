@@ -21,17 +21,17 @@ SPEC.loader.exec_module(foundation)
 class FoundationTargetTests(unittest.TestCase):
     """Candidate changes must not bypass shared checks or weaken main validation."""
 
-    def test_distribution_pins_match_frozen_v1_manifest(self):
+    def test_distribution_pins_match_promoted_candidate_manifest(self):
         """Bind main pins to the separately reviewed immutable candidate record."""
-        data = (ROOT / "tests/fixtures/v1.0.1/manifest.json").read_bytes()
+        data = (ROOT / "tests/fixtures/v1.0.2/manifest.json").read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(),
-            "5ebf0c7a66673e88da164806d5375e707d661357a98ea01d47038ac73bcfe038")
+            "d9555a71aa72f1ad40e890d437fe1276dbc00450d80096dbaec77ec407a0b382")
         manifest = json.loads(data)
-        self.assertEqual(manifest["version"], "1.0.1")
+        self.assertEqual(manifest["version"], "1.0.2")
         self.assertEqual(manifest["card_type"], "custom:thermal-intelligence-thermostat")
         self.assertEqual(manifest["editor_tag"], "thermal-intelligence-thermostat-editor")
-        self.assertEqual(manifest["source_commit"], "0d2075b490a1487f79797105645fd8df08649c59")
-        self.assertEqual(manifest["source_tree"], "12e76f264457a14fb152278b43239bfbce9df266")
+        self.assertEqual(manifest["source_commit"], "e5b3693982ebbf6b029ba7baa0c3648833744be9")
+        self.assertEqual(manifest["source_tree"], "943e2d7c8a8feb784a7dcfb3eb5040b1ccec7ecd")
         self.assertEqual(foundation.DISTRIBUTION_HASHES,
             {f'dist/{item["path"]}': item["sha256"] for item in manifest["files"]})
 
