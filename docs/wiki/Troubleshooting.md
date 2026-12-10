@@ -12,6 +12,14 @@ The settings opened from the card are a draft. Copy the complete configuration i
 
 Check the entity’s current value and unit in Home Assistant. A humidity reading needs a number in percent. A trend needs degrees per unit of time. For a VT suggestion, check that the feature is configured and its entity enabled. Open the reading preview for its source and status. [Source setup](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#choose-your-sources).
 
+## Follow is Unknown or Unavailable after updating Versatile Thermostat
+
+Versatile Thermostat v12 moved **Follow underlying temperature changes** into the optional **VTherm Follow Device Changes** integration. TI v1.0.1 reads the older attribute. In the v1.0.2 candidate, open the Follow icon to check its source.
+
+In Home Assistant’s entity registry, look for the plugin’s Follow switch on the selected thermostat’s device. Include disabled entries in your search. If two or more switches match, TI shows **Unknown** even when only one is enabled. A single matching switch must be enabled to supply a reading. It can be hidden.
+
+If a second icon still shows Unavailable, it may point explicitly to the old attribute. Verify the new icon’s source before removing the old mapping. [Follow setup](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#follow-and-status-panels-in-v102).
+
 ## The LED is amber
 
 Tap the LED to see which observation or restriction needs attention. The card displays an explicitly null VT Off reason or Mode reason as **None reported**. Missing fields, unknown/unavailable observations, malformed values and real lock/readiness restrictions remain visible. An amber detail warning does not itself change command permissions.

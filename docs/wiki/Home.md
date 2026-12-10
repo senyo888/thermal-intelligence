@@ -1,6 +1,6 @@
 # Thermal Intelligence Wiki
 
-<img src="https://raw.githubusercontent.com/senyo888/thermal-intelligence/0d2075b490a1487f79797105645fd8df08649c59/assets/presentation/thermal-intelligence-v1.0.1-release-header.png" alt="Thermal Intelligence v1.0.1. A thermostat dashboard card+. Now in the Home Assistant Marketplace." width="100%">
+<img src="https://raw.githubusercontent.com/senyo888/thermal-intelligence/e5b3693982ebbf6b029ba7baa0c3648833744be9/assets/presentation/thermal-intelligence-header.png" alt="Thermal Intelligence — thermostat control for Home Assistant" width="100%">
 
 [![Latest published release](https://img.shields.io/github/v/release/senyo888/thermal-intelligence?label=Release&color=725691)](https://github.com/senyo888/thermal-intelligence/releases/latest) [![Latest published package manifest version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2Fsenyo888%2Fthermal-intelligence%2Freleases%2Flatest%2Fdownload%2Fmanifest.json&query=%24.version&label=Manifest&color=536b87)](https://github.com/senyo888/thermal-intelligence/releases/latest/download/manifest.json)
 
@@ -9,6 +9,8 @@
 Search for **Thermal Intelligence** by **senyo888** in the Dashboard catalogue. Install [v1.0.1](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.1), then choose **Thermal Intelligence Thermostat** in the card picker. [Marketplace installation](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace) · [HACS on older Home Assistant systems](https://github.com/senyo888/thermal-intelligence/wiki/HACS-custom-repository)
 
 **Updating from v1.0.0?** Update the existing Marketplace or HACS entry to **v1.0.1**, then reopen your saved dashboard in a fresh tab. [Release notes](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.1) · [Update and rollback](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md)
+
+**Preview of v1.0.2.** The candidate reads Follow from the optional Versatile Thermostat v12 plugin and can show your controller’s cutoff reason behind a top-row icon. [Set up Follow and status panels](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#follow-and-status-panels-in-v102).
 
 ## Set up your first room
 

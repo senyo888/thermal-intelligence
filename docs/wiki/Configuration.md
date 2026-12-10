@@ -40,8 +40,6 @@ An outdoor sensor or weather entity keeps the unit it reports, so an 8°C outdoo
 | Power, energy and other VT readings | Use explicit telemetry for a meter. VT also offers estimated energy, estimated mean power, configured device power, power limiting, Follow, automatic window detection and auto start/stop when reported. Tap the icon to inspect its source. |
 | Control source and preset | The larger icon glows when House, Schedule, Manual or another source has confirmed control. In forced-colours mode, the icon identifies the source without a glow. Its badge shows the applicable preset or mode. Tap for the separate reports. Unknown ownership and the history-marked hand for an earlier adjustment stay unlit. |
 
-**VT 12 Follow:** published TI v1.0.1 reads the older VT core attribute. The [unreleased Follow update](https://github.com/senyo888/thermal-intelligence/blob/senyo888-patch-1/docs/status-panels.md#follow-on-vt-12) recognises the optional Follow Device Changes plugin on the selected VT device. It displays the reported switch state; it does not install or enable the plugin. A missing source is not Off. [Development coverage](https://github.com/senyo888/thermal-intelligence/blob/senyo888-patch-1/docs/compatibility.md#unreleased-vt-12-display-support).
-
 ### Set humidity colours
 
 In the dashboard card editor, open **Humidity display**. On a new card, drag the four markers on the colour bar or enter exact percentages below it. The defaults are 30%, 40%, 60% and 70%.
@@ -65,6 +63,14 @@ This screenshot was captured with v1.0.0 using a synthetic room. The footer stay
 </details>
 
 The settings groups run **Presets and control source → Primary icons → VT readings**. Hiding a primary icon keeps its source available in expanded readings. VT checkboxes opt into provider observations. The combined indicator has its own visibility setting, and individual preset choices determine which badge can join it. The lock and status LED keep their own positions.
+
+### Follow and status panels in v1.0.2
+
+These settings are available in the v1.0.2 candidate. The published v1.0.1 card reads the older Versatile Thermostat Follow attribute.
+
+**To display Follow on Versatile Thermostat v12**, first configure the optional [VTherm Follow Device Changes integration](https://github.com/jmcollin78/vtherm_follow_device_changes). In the dashboard card editor, open **Readings and icons → Top row icon settings**, enable **Follow underlying target** and save. Tap **Follow device changes** on the card to see which switch it found on that thermostat’s device. **Off** means the switch reported Off. **Unknown** means TI could not verify a current state. The icon only reads the switch.
+
+**To explain a warm cutoff**, open **Readings and icons → Status panels**. Select the entity and attribute that report the cutoff state, then add any reason, threshold or temperature your controller exposes. Use **Top row icon settings** to place the icon. Tap it to read the details. Your existing controller still decides when to limit heating. [Panel configuration and examples](https://github.com/senyo888/thermal-intelligence/blob/develop/docs/status-panels.md).
 
 ## Set up temperature response
 
