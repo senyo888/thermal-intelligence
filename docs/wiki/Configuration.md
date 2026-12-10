@@ -40,6 +40,8 @@ An outdoor sensor or weather entity keeps the unit it reports, so an 8°C outdoo
 | Power, energy and other VT readings | Use explicit telemetry for a meter. VT also offers estimated energy, estimated mean power, configured device power, power limiting, Follow, automatic window detection and auto start/stop when reported. Tap the icon to inspect its source. |
 | Control source and preset | The larger icon glows when House, Schedule, Manual or another source has confirmed control. In forced-colours mode, the icon identifies the source without a glow. Its badge shows the applicable preset or mode. Tap for the separate reports. Unknown ownership and the history-marked hand for an earlier adjustment stay unlit. |
 
+**VT 12 Follow:** published TI v1.0.1 reads the older VT core attribute. The [unreleased Follow update](https://github.com/senyo888/thermal-intelligence/blob/senyo888-patch-1/docs/status-panels.md#follow-on-vt-12) recognises the optional Follow Device Changes plugin on the selected VT device. It displays the reported switch state; it does not install or enable the plugin. A missing source is not Off. [Development coverage](https://github.com/senyo888/thermal-intelligence/blob/senyo888-patch-1/docs/compatibility.md#unreleased-vt-12-display-support).
+
 ### Set humidity colours
 
 In the dashboard card editor, open **Humidity display**. On a new card, drag the four markers on the colour bar or enter exact percentages below it. The defaults are 30%, 40%, 60% and 70%.

@@ -37,7 +37,7 @@ export class IconSettingsDialog {
   }
   update() {
     const disabled=!this.owner._displayExportComplete;
-    const model=buildModel(this.owner.hass??{},this.draft,this.owner._identity);
+    const model=buildModel(this.owner.hass??{},this.draft,this.owner._identity,{followSource:this.owner._followRegistry.proof});
     this.options.update(model,this.draft,disabled);
     const copy=this.root.querySelector('[data-copy-icons]');
     copy.disabled=disabled;copy.setAttribute('aria-disabled',String(disabled||this.copying));copy.setAttribute('aria-busy',String(this.copying));copy.textContent=this.copying?'Copying…':'Copy configuration';

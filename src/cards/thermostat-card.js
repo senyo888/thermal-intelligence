@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { bindHumidityTrack } from './humidity-track.js';
 import { normalizeConfig, snapshotDialogConfig, CARD_TYPE, EDITOR_TAG } from '../model/config.js';
+import { FollowRegistry } from '../providers/follow-registry.js';
+import { pluginFollowNeeded } from '../model/follow-reading.js';
 import { buildModel, targetPayload, targetBoundary, quantize } from '../model/climate.js';
 import { CommandCoordinator } from '../commands/coordinator.js';
 import { styles, mappedControlStyles, expandedStyles } from './styles.js';
@@ -39,6 +41,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       }
       this._scheduleRender();
     } });
+    this._followRegistry = new FollowRegistry(() => this._scheduleRender());
     this._mappedRegistry = new MappedRegistry(() => { this._updateContext(); this._scheduleRender(); });
   }
   static getStubConfig(hass, entities = [], fallback = []) {
@@ -70,7 +73,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
   set editMode(value) { this._featureLookup=null; this._editMode = value === true; this._cancelDraft(); this._updateContext(); this._scheduleRender(); }
   get editMode() { return this._editMode; }
   connectedCallback() { this._refreshIdentity(); this._updateContext(); this._scheduleRender(); }
-  disconnectedCallback() { this._closeDialog(); this._mappedRegistry.stop(); clearTimeout(this._collapseTimer); clearTimeout(this._freshnessTimer); this._identityToken++; this._registryKey = null; this._cancelDraft(); this._coordinator.cancel('Card detached. Any remote outcome remains unverified.'); this._cardNotice(this.model()); this._expireNotice(); }
+  disconnectedCallback() { this._closeDialog(); this._followRegistry.stop(); this._mappedRegistry.stop(); clearTimeout(this._collapseTimer); clearTimeout(this._freshnessTimer); this._identityToken++; this._registryKey = null; this._cancelDraft(); this._coordinator.cancel('Card detached. Any remote outcome remains unverified.'); this._cardNotice(this.model()); this._expireNotice(); }
   _isPreview() {
     if (this._preview || this._editMode || this.config.preview === true) return true;
     let node = this;
@@ -179,7 +182,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
     return JSON.stringify([state?.state,attrs.preset_mode,attrs.temperature,attrs.target_temp_low,attrs.target_temp_high]);
   }
   model() {
-    const model=buildModel(this._hass ?? {}, this.config, this._identity);
+    const followSource=this._followRegistry.sync(this._hass,this.config.entity,this.isConnected && pluginFollowNeeded(this._hass,this.config.entity));
+    const model=buildModel(this._hass ?? {}, this.config, this._identity,{followSource});
     const status=this._coordinator.presentationStatus;
     if(this._manualFeedback&&this._manualFeedback.tuple!==this._manualTuple())this._manualFeedback=null;
     const manual=model.headerOptions.find(row=>row.key==='control:manual_adjustment');
@@ -251,15 +255,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
       surface.dataset.arcReason = arc?.reason || 'unavailable';
     }
     for (const circle of this.shadowRoot.querySelectorAll('[data-response-arc]')) circle.setAttribute('stroke', colour);
-    // Refresh expiring control evidence without replacing the captured dial or controls.
-    const indicator = this._view.querySelector('[data-telemetry-key="control:summary"]');
-    const control = compactHeader(model).find(row=>row.key==='control:summary');
-    if (indicator && control) {
-      const presentation = headerPresentation(control);
+    // Refresh observations in place without replacing the captured dial, buttons or controls.
+    const observations = new Map(compactHeader(model).map(row=>[row.key,row]));
+    for (const indicator of this._view.querySelectorAll('[data-telemetry-key]')) {
+      const observation = observations.get(indicator.dataset.telemetryKey);
+      if (!observation) continue;
+      const presentation = headerPresentation(observation);
       indicator.title = presentation.title;
       indicator.setAttribute('aria-label', presentation.title);
       indicator.style.setProperty('--telemetry-colour', presentation.colour);
-      indicator.dataset.activity = control.activity ?? 'unknown';
+      indicator.dataset.activity = observation.activity ?? 'unknown';
       indicator.innerHTML = presentation.content;
     }
     this._viewHTML = null;
@@ -685,7 +690,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _scheduleFreshness() {
     clearTimeout(this._freshnessTimer);
     const now = Date.now();
-    const deadlines = [...this.config.telemetry,...['control_source','house_preset','schedule','schedule_preset'].map(key=>this.config[key]).filter(Boolean)].filter(row=>row.max_age_seconds && row.entity).map(row=>{
+    const deadlines = [...this.config.telemetry,...(this.config.status_panels??[]).flatMap(panel=>[panel.source,...panel.details??[]]),...['control_source','house_preset','schedule','schedule_preset'].map(key=>this.config[key]).filter(Boolean)].filter(row=>row.max_age_seconds && row.entity).map(row=>{
       const stamp = Date.parse(this._hass?.states?.[row.entity]?.last_updated);
       return stamp > now ? stamp + 1 : stamp + row.max_age_seconds * 1000 + 1;
     }).filter(deadline=>Number.isFinite(deadline) && deadline > now);

@@ -1,5 +1,9 @@
 # Standalone climate command lifecycle
 
+## Unreleased status observations
+
+Status panels and the VT 12 Follow plugin add no services or command authority. Panel setup, labels, detail expansion, freshness expiry and registry reconnects are read-only. Generic source details use existing explicit Home Assistant navigation; TI does not execute configured actions or run cutoff policy. [Source requirements](status-panels.md).
+
 The v1.0.1 card sends a request only after an explicit action. It keeps acknowledgement separate from fresh provider or device observations. [Tested scenarios by version](compatibility.md#101-package).
 
 Implemented in `src/commands/coordinator.js`; unit fixtures establish the cases below. This is a frontend request contract, not live Home Assistant/provider compatibility or physical-device validation.

@@ -1,5 +1,23 @@
 # Compatibility
 
+## Prepared v1.0.2 candidate
+
+The corrected unreleased v1.0.2 candidate module is 285,817 bytes with SHA-256 `621056bebf2e52bf7f8d34061305961b9f018713548c3da040cbe6526d10d758`. Its package and card-registration version are 1.0.2. It adds recovery after a failed Follow registry subscription, retains hidden but enabled Follow sources, removes absent legacy source attribution and prevents stale editor input from moving to a surviving status-panel row. Failed cleanup of a retired subscription cannot restore its evidence or produce an unhandled rejection.
+
+On 10 December 2026, these corrected bytes passed 217 unit and 277 synthetic Chromium browser checks, including all four row-removal cases, retry recovery and phone, tablet and desktop layouts. Package and Marketplace regression checks also passed. These are offline results, not live installation or heating acceptance.
+
+On 9 December 2026, the preceding versioned candidate (285,228 bytes, SHA-256 `03fff3cdd3a13ae30bc91d9cd29cc0a20519f0363f10c1d97ff12950da0c576a`) passed 213 unit and 271 synthetic Chromium browser checks, including phone, tablet and desktop layouts. Packaging, Marketplace metadata and release-tooling regression checks also passed. Those results belong to that earlier candidate; the corrected package requires its own checks. Neither v1.0.2 package has completed a live installation, update/rollback or Follow transition check. There is no published v1.0.2 download yet.
+
+## Unreleased VT 12 display support
+
+Development source recognises the optional VT 12 Follow plugin through its Home Assistant registry identity and adds read-only status panels. Synthetic model/browser checks cover their observation and configuration boundaries. The dated manual checks below cover the exact development module, including passive VT 12 Follow display. Live control and physical heating have not been tested for this module. The published v1.0.1 module still expects the older core Follow attribute. See [setup, source requirements and limits](status-panels.md) and the [draft v1.0.2 release note](v1.0.2.md).
+
+On 8 December 2026, the development module from [`4b9abae`](https://github.com/senyo888/thermal-intelligence/commit/4b9abaecc4101be400bf05e33b176c7e0b872ac4), 285,228 bytes with SHA-256 `c3be710c3069f4ee9e4ce47f16a18a3a6c0aebe4b482b4e7a4561a8161954c13`, passed bounded manual frontend checks on Home Assistant 2026.12.0 with VT 11.0.1. Rendering, legacy Follow observations, status-panel details and unavailable/stale states, editor cancellation and a fresh browser reload passed. Saved thermostat settings stayed unchanged, and independent service observation recorded no calls during those checks.
+
+Later on 8 December, the same module passed bounded passive checks on Home Assistant 2026.12.1 with VT 12.0.0 across three existing trial cards. Two plugin-backed Follow readings displayed Off; the detail panel identified the matching plugin switch and its read-only meaning. Fresh-document rendering, reload, health details and editor cancellation passed. Saved card configuration and thermostat mode, preset and target stayed unchanged. The task issued no heating commands; independent observation also retained unrelated household activity rather than treating the environment as idle. A mapped valve sensor became unavailable before the update and remained explicitly unavailable, separate from VT readiness and the frontend result.
+
+Both checks used an immutable manual module and its licence, with the published Marketplace release files retained. They do not establish named-release selection, Marketplace installation of this development build, live Follow On/Off transitions, physical heating, backup restoration or a formal soak. That earlier development module identifies itself as 1.0.1; identify it by its commit and hash, not by the version label alone. Any later package with different bytes needs its own acceptance evidence.
+
 ## 1.0.1 package
 
 [Thermal Intelligence v1.0.1](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.1) was published on 27 November 2026 from [`b9150b7`](https://github.com/senyo888/thermal-intelligence/commit/b9150b79bbc378af5542e39b6ee42de730d6dcfd). All three public downloads matched the package built from that commit.

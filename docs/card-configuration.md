@@ -1,5 +1,7 @@
 # Card configuration
 
+Development source also adds [status panels and VT 12 Follow observations](status-panels.md). These additions are unreleased and are not in the v1.0.1 download.
+
 This reference covers the [v1.0.1 Thermostat card](v1.0.1.md). For a guided first room, follow the [settings walkthrough](wiki/Configuration.md). If your picker shows **· RC** or **· Beta**, check the installed version before choosing an [earlier version’s guide](migration.md).
 
 ## What you need
@@ -76,7 +78,7 @@ The runtime page is a draft workspace. **Copy configuration** copies the complet
 | `window`, `window_auto` | Separate physical-input and automatic window states |
 | `motion`, `presence` | Accepted Motion and Presence states, with their distinct meanings |
 | `power_management` | Provider-reported power limiting |
-| `follow` | Follow underlying target, read-only |
+| `follow` | Legacy Follow underlying target, or verified VT 12 plugin Follow device changes; read-only. [Setup](status-panels.md#follow-on-vt-12). |
 | `humidity` | Explicit humidity mapping or provider-declared humidity source |
 | `external_temperature` | Outside temperature last accepted by VT, with its own receipt time |
 | `auto_start_stop` | Configured/enabled state and automatic-stop detection |

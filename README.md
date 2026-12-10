@@ -4,9 +4,15 @@
 
 **Temperature, control and context in one Home Assistant card.**
 
-[![Latest published release](https://img.shields.io/github/v/release/senyo888/thermal-intelligence?label=Release&color=725691)](https://github.com/senyo888/thermal-intelligence/releases/latest) [![Latest published package manifest version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2Fsenyo888%2Fthermal-intelligence%2Freleases%2Flatest%2Fdownload%2Fmanifest.json&query=%24.version&label=Manifest&color=536b87)](https://github.com/senyo888/thermal-intelligence/releases/latest/download/manifest.json) [![Marketplace Dashboard card](https://img.shields.io/badge/Marketplace-Dashboard-41BDF5?logo=homeassistant&logoColor=white)](docs/marketplace.md) [![Software licence GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
+[![Star Thermal Intelligence on GitHub](https://img.shields.io/github/stars/senyo888/thermal-intelligence?style=flat&label=Star%20TI&color=2e724e&logo=github&logoColor=white)](https://github.com/senyo888/thermal-intelligence) [![Share feedback on GitHub](https://img.shields.io/badge/Feedback-396b92)](https://github.com/senyo888/thermal-intelligence/issues/new/choose) [![Support development on GitHub Sponsors](https://img.shields.io/badge/Support-934e78?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
+
+*If TI is useful on your dashboard, consider giving it a GitHub star to help other Home Assistant users find it.*
+
+[![Latest published release](https://img.shields.io/github/v/release/senyo888/thermal-intelligence?label=Release&color=725691)](https://github.com/senyo888/thermal-intelligence/releases/latest) [![Latest published package manifest version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2Fsenyo888%2Fthermal-intelligence%2Freleases%2Flatest%2Fdownload%2Fmanifest.json&query=%24.version&label=Manifest&color=536b87)](https://github.com/senyo888/thermal-intelligence/releases/latest/download/manifest.json) [![Visit the Thermal Intelligence project site](https://img.shields.io/badge/Project%20site-377980)](https://senyo888.github.io/thermal-intelligence/) [![Marketplace Dashboard card](https://img.shields.io/badge/Marketplace-Dashboard-41BDF5?logo=homeassistant&logoColor=white)](docs/marketplace.md) [![Software licence GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
 
 [v1.0.1 release notes](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.1) · [Project site](https://senyo888.github.io/thermal-intelligence/) · [Wiki guides](https://github.com/senyo888/thermal-intelligence/wiki) · [Configuration and YAML](docs/card-configuration.md) · [Compatibility](docs/compatibility.md)
+
+**In development:** [VT 12 Follow support and read-only status panels](docs/v1.0.2.md). These changes are unreleased; v1.0.1 remains the published download.
 
 Thermal Intelligence puts your thermostat’s current temperature, target and reported activity on one Home Assistant card. Add the readings that help you understand a room. A closed radiator valve and a rising room temperature, for example, can both be true. Tap the status chip for the reported activity, or open a top-row icon to inspect its source.
 
@@ -43,7 +49,9 @@ Want the room’s rate of change, the source behind a preset, or the orange resp
 | **Glass dial and outer arc** | Current temperature, a target marker and colour that follows the room’s reported state and temperature response. Drag the marker or use minus/plus within the thermostat’s supported limits. |
 | **Temperature-slope ring** | Rising, falling or steady temperature, with a readable rate and units alongside the colour. |
 | **Status chip** | Reported Heating, Cooling or Idle; VT heat requests; or **TRV Open/Closed** with a mapped valve percentage. Tap for the source behind the status. |
-| **Status LED** | Green for readiness, amber for restrictions or observations needing attention, and red for a disconnected or unavailable thermostat. Tap for provider details and request status. |
+| **Health status LED** | A quick check of connection, readiness and request status. Green means the card’s checks pass; amber calls for attention; red means disconnected or unavailable. Tap for the explanation and provider evidence. |
+
+**A small light with useful detail behind it.** The health LED can flag an unready or restricted thermostat, uncertain provider observations, a pending request, or a request that failed or could not be confirmed. Tap it to inspect the reason, connection, supported limits and request status. Green is a readiness signal, not proof that a radiator is heating. [Read the LED guide](docs/wiki/Reading-the-card.md#the-health-status-led).
 
 The arc, slope ring and status chip describe different parts of the room’s story. A valve can close while the room temperature continues to rise. The [reading guide](docs/wiki/Reading-the-card.md) explains these combinations and the observations used for each colour.
 
@@ -113,9 +121,7 @@ Report vulnerabilities through [private vulnerability reporting](https://github.
 
 ## Support the project
 
-If TI has earned a spot on your dashboard, give it a star. A screenshot or a note about what worked in your room helps me make the next version better. You can also sponsor development.
-
-[![Star Thermal Intelligence on GitHub](https://img.shields.io/badge/Star-2e724e?logo=github&logoColor=white)](https://github.com/senyo888/thermal-intelligence) [![Share feedback on GitHub](https://img.shields.io/badge/Feedback-396b92)](https://github.com/senyo888/thermal-intelligence/issues/new/choose) [![Sponsor Senyo on GitHub](https://img.shields.io/badge/Sponsor-934e78?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
+A screenshot or a note about what worked in your room helps me make the next version better. [Share feedback](https://github.com/senyo888/thermal-intelligence/issues/new/choose) or [sponsor development](https://github.com/sponsors/senyo888).
 
 Software is licensed under [GPL-3.0-only](LICENSE). Documentation and artwork have separate [reuse terms](docs/licensing-options.md).
 

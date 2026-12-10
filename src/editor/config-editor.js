@@ -5,9 +5,12 @@ import { bindHumidityTrack, humidityTrackStyles } from '../cards/humidity-track.
 import { HUMIDITY_DEFAULTS, HUMIDITY_KEYS, humidityBands, humidityBand, humidityGradient, moveHumidityBoundary } from '../model/humidity.js';
 import { STATE_TELEMETRY } from '../model/state-telemetry.js';
 import { mappedControl } from '../model/mapped-control.js';
+import { FollowRegistry } from '../providers/follow-registry.js';
+import { pluginFollowNeeded } from '../model/follow-reading.js';
 import { buildModel } from '../model/climate.js';
 import { sourceSuggestions } from './source-suggestions.js';
 import { IconOptions, iconOptionsStyles } from './icon-options.js';
+import { statusPanelsEditor } from './status-panels.js';
 import { bindActivationFeedback, feedbackStyles } from '../cards/interaction-feedback.js';
 
 const UNSAFE_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -81,7 +84,7 @@ const STYLES = `
   details > summary { cursor:pointer; min-height:44px; display:list-item; padding:10px 2px; font-size:15px; font-weight:650; }
   details.section { padding-top:4px; padding-bottom:4px; }
   details[open].section { padding-bottom:16px; }
-  .telemetry-row,.feature-row { display:grid; gap:12px; border:1px solid var(--divider-color,rgba(128,145,163,.28)); border-radius:10px; padding:14px; }
+  .telemetry-row,.feature-row,.status-panel-row { display:grid; gap:12px; border:1px solid var(--divider-color,rgba(128,145,163,.28)); border-radius:10px; padding:14px; }
   .row-heading { display:flex; justify-content:space-between; gap:12px; align-items:center; font-size:14px; font-weight:650; }
   .preset-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:end; }
   .status { padding:12px 14px; border-radius:9px; font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
@@ -107,6 +110,7 @@ export class ThermalIntelligenceCardEditor extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: 'open' });
+    this._followRegistry = new FollowRegistry(() => this._refreshPreviews());
     this._draft = {};
     this._hass = null;
     this._sourceSignature = null;
@@ -194,6 +198,7 @@ export class ThermalIntelligenceCardEditor extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._followRegistry.stop();
     this.ownerDocument.removeEventListener('pointerup', this._releasePointer, true);
     this.ownerDocument.removeEventListener('pointercancel', this._releasePointer, true);
     clearTimeout(this._inventoryTimer);
@@ -432,7 +437,7 @@ export class ThermalIntelligenceCardEditor extends HTMLElement {
 
     const readings = this._sourceMappings(states);
     readings.append(this._outsideTemperature(states), this._sourcePreviewPanel(), this._suggestionPanel());
-    readings.append(this._iconDisplay(), this._features(states), this._telemetry(states));
+    readings.append(this._iconDisplay(), statusPanelsEditor(this,states), this._features(states), this._telemetry(states));
     form.append(readings, this._controlSources(states), this._humidityDisplay(), this._optionalSwitch(states), this._responseArc(states), this._presets(states), this._advanced());
     form.append(element('p', 'hint', 'Save the card in Home Assistant when you are finished. Unknown advanced options are preserved.'));
     this.shadowRoot.replaceChildren(style, form);
@@ -526,7 +531,8 @@ export class ThermalIntelligenceCardEditor extends HTMLElement {
 
   _refreshPreviews() {
     let model;
-    try { model = buildModel(this._hass ?? {}, this._draft, this._previewIdentity()); }
+    const followSource=this._followRegistry.sync(this._hass,this._draft.entity,this.isConnected && pluginFollowNeeded(this._hass,this._draft.entity));
+    try { model = buildModel(this._hass ?? {}, this._draft, this._previewIdentity(),{followSource}); }
     catch { /* Invalid drafts keep their fields without inventing a preview. */ }
     this._iconOptions?.update(model, model ? this._draft : {}, !model);
     const container = this.shadowRoot.querySelector('[data-reading-preview]');
