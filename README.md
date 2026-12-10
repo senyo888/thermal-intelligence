@@ -9,13 +9,13 @@
 
 *If TI is useful on your dashboard, consider giving it a GitHub star to help other Home Assistant users find it.*
 
-[v1.0.1 release notes](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.1) · [Project site](https://senyo888.github.io/thermal-intelligence/) · [Wiki guides](https://github.com/senyo888/thermal-intelligence/wiki) · [Configuration and YAML](docs/card-configuration.md) · [Compatibility](docs/compatibility.md)
+[v1.0.2 release notes](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2) · [Project site](https://senyo888.github.io/thermal-intelligence/) · [Wiki guides](https://github.com/senyo888/thermal-intelligence/wiki) · [Configuration and YAML](docs/card-configuration.md) · [Compatibility](docs/compatibility.md)
 
-**In development:** [VT 12 Follow support and read-only status panels](docs/v1.0.2.md). These changes are unreleased; v1.0.1 remains the published download.
+**New in v1.0.2:** [Versatile Thermostat v12 Follow support and read-only status panels](docs/v1.0.2.md).
 
 Thermal Intelligence puts your thermostat’s current temperature, target and reported activity on one Home Assistant card. Add the readings that help you understand a room. A closed radiator valve and a rising room temperature, for example, can both be true. Tap the status chip for the reported activity, or open a top-row icon to inspect its source.
 
-**Start with your room’s thermostat.** Install [v1.0.1](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.1) as a Dashboard card, then choose **Thermal Intelligence Thermostat** in Home Assistant. You can start with just your room’s thermostat.
+**Start with your room’s thermostat.** Install [v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2) as a Dashboard card, then choose **Thermal Intelligence Thermostat** in Home Assistant. You can start with just your room’s thermostat.
 
 ## Set up your first room
 
@@ -93,9 +93,9 @@ TI sends the actions you choose through Home Assistant’s services. Your thermo
 
 ## Installation
 
-On Home Assistant 2026.11 or later, open **Settings → Marketplace** and search for **Thermal Intelligence**. On older systems, search for the same name in **HACS**. Open the Dashboard card by **senyo888** and select **v1.0.1**. [Marketplace steps](docs/marketplace.md) · [HACS steps](docs/hacs.md)
+On Home Assistant 2026.11 or later, open **Settings → Marketplace** and search for **Thermal Intelligence**. On older systems, search for the same name in **HACS**. Open the Dashboard card by **senyo888** and select **v1.0.2**. [Marketplace steps](docs/marketplace.md) · [HACS steps](docs/hacs.md)
 
-**Updating from v1.0.0?** Update the existing Marketplace or HACS entry to **v1.0.1**, then open a fresh dashboard tab. Your saved card carries over. Moving from a manual installation? Follow the [backup and ownership checks](docs/marketplace.md#before-installation) before installing, then verify the installer URL before reopening your dashboard. [Update and rollback](docs/migration.md)
+**Updating an existing card?** Update the existing Marketplace or HACS entry to **v1.0.2**, then open a fresh dashboard tab. Check the saved thermostat and resource URL after updating. Moving from a manual installation? Follow the [backup and ownership checks](docs/marketplace.md#before-installation) before installing, then verify the installer URL before reopening your dashboard. [Update and rollback](docs/migration.md)
 
 ## Acknowledgements
 

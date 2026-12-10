@@ -2,7 +2,7 @@
 
 # Beta.4 installation record
 
-For a new card, follow the [v1.0.1 installation guide](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace). The following instructions and test results belong to the original beta.4 trial. Later development is recorded in the [beta.7 record](https://github.com/senyo888/thermal-intelligence/blob/main/docs/beta-7.md) and [RC.3 record](https://github.com/senyo888/thermal-intelligence/blob/main/docs/rc-3.md).
+For a new card, follow the [current installation guide](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace). The following instructions and test results belong to the original beta.4 trial. Later development is recorded in the [beta.7 record](https://github.com/senyo888/thermal-intelligence/blob/main/docs/beta-7.md) and [RC.3 record](https://github.com/senyo888/thermal-intelligence/blob/main/docs/rc-3.md).
 
 Version **0.1.0-beta.4**, source commit `ea1268ac7a8dc5aa7f54723870808bf24a92cdc0`. This is a frontend module for controlled testing, with no TI backend required. Manual installation and rollback have been tested; see [compatibility](https://github.com/senyo888/thermal-intelligence/blob/main/docs/compatibility.md) for version coverage and remaining limits.
 

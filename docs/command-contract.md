@@ -4,7 +4,7 @@
 
 Status panels and the VT 12 Follow plugin add no services or command authority. Panel setup, labels, detail expansion, freshness expiry and registry reconnects are read-only. Generic source details use existing explicit Home Assistant navigation; TI does not execute configured actions or run cutoff policy. [Source requirements](status-panels.md).
 
-The v1.0.1 card sends a request only after an explicit action. It keeps acknowledgement separate from fresh provider or device observations. [Tested scenarios by version](compatibility.md#101-package).
+The v1.0.2 card sends a request only after an explicit action. It keeps acknowledgement separate from fresh provider or device observations. [Tested scenarios by version](compatibility.md#102-package).
 
 Implemented in `src/commands/coordinator.js`; unit fixtures establish the cases below. This is a frontend request contract, not live Home Assistant/provider compatibility or physical-device validation.
 
@@ -61,7 +61,7 @@ const result = await commands.request({
 
 `status` is an immutable snapshot containing phase/message and, for tracked requests, target/service/values. `busy` is separate because a timed-out transport may remain unsettled. Context updates and observations are synchronous and perform no I/O. The request promise resolves with its terminal tracked outcome; it does not reject merely because a command fails. A busy attempt returns a failed result without replacing the existing request's status.
 
-From a checkout of [v1.0.1](https://github.com/senyo888/thermal-intelligence/tree/b9150b79bbc378af5542e39b6ee42de730d6dcfd) with Node.js 22 or newer, run `node --test tests/unit/commands.test.mjs`. Fixtures cover both acknowledgement/observation orders, late rejection, external changes, stale state, preview, context replacement, disconnected/authentication/service gaps, payload mutation, unsupported writes, rapid attempts, timeout, cancellation, disposal and rendering exceptions. See [compatibility](compatibility.md) for the versions exercised on Home Assistant.
+From a checkout of [v1.0.2](https://github.com/senyo888/thermal-intelligence/tree/8dc48dc44f587201cb2818ca29857c6ab4105b27) with Node.js 22 or newer, run `node --test tests/unit/commands.test.mjs`. Fixtures cover both acknowledgement/observation orders, late rejection, external changes, stale state, preview, context replacement, disconnected/authentication/service gaps, payload mutation, unsupported writes, rapid attempts, timeout, cancellation, disposal and rendering exceptions. See [compatibility](compatibility.md) for the versions exercised on Home Assistant.
 
 ## Administrator VT lock requests
 
