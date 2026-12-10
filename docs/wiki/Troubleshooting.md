@@ -14,7 +14,9 @@ Check the entity’s current value and unit in Home Assistant. A humidity readin
 
 ## Follow is Unknown or Unavailable after updating Versatile Thermostat
 
-Versatile Thermostat v12 moved **Follow underlying temperature changes** into the optional **VTherm Follow Device Changes** integration. TI v1.0.1 reads the older attribute. In the v1.0.2 candidate, open the Follow icon and check the source. If TI cannot verify a switch, check that the plugin has one enabled switch for the selected thermostat’s device. A hidden switch can still supply a reading.
+Versatile Thermostat v12 moved **Follow underlying temperature changes** into the optional **VTherm Follow Device Changes** integration. TI v1.0.1 reads the older attribute. In the v1.0.2 candidate, open the Follow icon to check its source.
+
+In Home Assistant’s entity registry, look for the plugin’s Follow switch on the selected thermostat’s device. Include disabled entries in your search. If two or more switches match, TI shows **Unknown** even when only one is enabled. A single matching switch must be enabled to supply a reading. It can be hidden.
 
 If a second icon still shows Unavailable, it may point explicitly to the old attribute. Verify the new icon’s source before removing the old mapping. [Follow setup](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#follow-and-status-panels-in-v102).
 
