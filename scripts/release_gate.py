@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 from check_release_docs import REVIEWERS, inventory, verification_errors
@@ -105,6 +106,19 @@ def check_candidate(candidate):
             "Mandatory foundation and frontend jobs must both pass on this attempt")
 
 
+def canonical_rule_revision(revision):
+    require(isinstance(revision, list) and len(revision) == 2, "Invalid tag ruleset revision")
+    rule_id, timestamp = revision
+    require(type(rule_id) is int and rule_id > 0 and isinstance(timestamp, str),
+            "Invalid tag ruleset revision")
+    # GitHub can render the same UTC instant differently for owner and read-only requests.
+    match = re.fullmatch(r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.([0-9]+))?(?:Z|\+00:00)", timestamp)
+    require(match, "Expected a UTC tag ruleset revision timestamp")
+    datetime.fromisoformat(match[1])  # Validate the calendar and clock fields.
+    fraction = (match[2] or "").rstrip("0")  # Preserve significant digits beyond microseconds.
+    return [rule_id, match[1] + ("." + fraction if fraction else "") + "Z"]
+
+
 def check_tag_rules(app_id, pinned=None):
     """Require separate creation and immutability rules, including all official tags."""
     require(re.fullmatch("[1-9][0-9]*", app_id), "Missing release App ID")
@@ -120,7 +134,7 @@ def check_tag_rules(app_id, pinned=None):
         kinds = {entry["type"] for entry in rule["rules"]}
         # GitHub hides bypass actors from tokens without ruleset write access.
         # The owner pins the visible configuration and its revision at attestation.
-        revision = [rule["id"], rule["updated_at"]]
+        revision = canonical_rule_revision([rule["id"], rule["updated_at"]])
         actors = rule.get("bypass_actors")
         if actors is None and pinned is not None:
             for kind in kinds & {"creation", "update", "deletion"}:
@@ -233,8 +247,9 @@ def main():
             receipt = json.loads(os.environ["RELEASE_ATTESTATION"])
             if args.operation == "tag":
                 pinned = receipt.pop("tag_rules", None)
-                require(isinstance(pinned, dict) and
-                        check_tag_rules(os.environ["RELEASE_APP_ID"], pinned) == pinned,
+                require(isinstance(pinned, dict), "Missing attested tag rules")
+                pinned = {kind: canonical_rule_revision(revision) for kind, revision in pinned.items()}
+                require(check_tag_rules(os.environ["RELEASE_APP_ID"], pinned) == pinned,
                         "Tag rules have changed since attestation")
             validate_attestation(receipt, expected)
             if args.action == "create-tag":
