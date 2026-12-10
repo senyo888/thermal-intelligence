@@ -1,4 +1,4 @@
-# Status panels and VT 12 Follow — unreleased
+# Status panels and VT 12 Follow
 
 These frontend settings are available from v1.0.2.
 
@@ -77,4 +77,4 @@ Limits are 16 panels, 12 supporting readings per panel and 32 labels per reading
 
 ## Validation boundary
 
-Automated source and browser fixtures cover legacy and plugin Follow, identity ambiguity, reconnects, missing/stale observations, editor round trips and phone/tablet/desktop rendering. These are frontend checks. [Dated manual checks](compatibility.md#unreleased-vt-12-display-support) identify the exact development module: VT 11 legacy display and VT 12 plugin-reported Off were observed in separate environments. Live Follow transitions, thermostat control, physical heating and Marketplace installation of this build remain unverified. [v1.0.2 release notes and downloads](v1.0.2.md).
+Automated source and browser fixtures cover legacy and plugin Follow, identity ambiguity, reconnects, missing/stale observations, editor round trips and phone/tablet/desktop rendering. These are frontend checks. [Release checks](compatibility.md#102-package) cover the exact v1.0.2 module. Its Follow icon showed Off on both the VT 11 attribute and the VT 12 plugin switch. Live Follow transitions, thermostat control, physical heating and Marketplace installation of this build remain unverified. [v1.0.2 release notes and downloads](v1.0.2.md).

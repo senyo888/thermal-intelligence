@@ -1,8 +1,10 @@
 # Provider and observation contracts
 
-## Unreleased Follow plugin observation
+<a id="unreleased-follow-plugin-observation"></a>
 
-When the core Follow attribute is absent, development source uses the `vtherm_follow_device_changes` registry platform, the selected VT device and the plugin switch role to verify one eligible source. Multiple matching switches or VT climates on that device are ambiguous. The switch state is read separately; missing or restored state never means Off. A registry subscription precedes the list read, and registry/session changes invalidate old proof. This route is observation only. [Configuration and limits](status-panels.md).
+## Follow plugin observation
+
+When the core Follow attribute is absent, v1.0.2 uses the `vtherm_follow_device_changes` registry platform, the selected VT device and the plugin switch role to verify one eligible source. Multiple matching switches or VT climates on that device are ambiguous. The switch state is read separately; missing or restored state never means Off. A registry subscription precedes the list read, and registry/session changes invalidate old proof. This route is observation only. [Configuration and limits](status-panels.md).
 
 The [v1.0.2 card configuration](card-configuration.md) supports a standard Home Assistant climate entity, optional Versatile Thermostat (VT) response inputs and mapped control-source evidence. The [compatibility record](compatibility.md#102-package) identifies the scenarios exercised on each build.
 
@@ -91,7 +93,7 @@ Choose the provider readings you want in **Top row icon settings → VT readings
 | Manual / automatic window | `window_manager.window_state` / `window_manager.window_auto_state`, with the corresponding configuration flag |
 | Motion / Presence | `motion_manager.motion_state` / `presence_manager.presence_state`, with configured input health |
 | Power management | `power_manager.overpowering_state` with `is_power_configured` |
-| Follow | Legacy `vtherm_over_climate.follow_underlying_temp_change` when present; unreleased source otherwise observes the verified VT 12 plugin switch. Unsupported for known non-climate VT types. [Plugin contract](#unreleased-follow-plugin-observation). |
+| Follow | Legacy `vtherm_over_climate.follow_underlying_temp_change` when present; v1.0.2 otherwise observes the verified VT 12 plugin switch. Unsupported for known non-climate VT types. [Plugin contract](#follow-plugin-observation). |
 | Humidity | Explicit direct mapping (including empty disable), otherwise existing typed mapping, then a provider-declared input or `current_humidity` |
 
 Energy and power estimates do not depend on the power-limiting configuration flag. Compatible live units are required; units are neither inferred nor converted. Negative consumption/power observations are invalid. Estimated values retain their attribution in the header and details. Configured device power is not a meter observation.

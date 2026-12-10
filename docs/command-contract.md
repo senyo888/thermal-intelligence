@@ -1,6 +1,8 @@
 # Standalone climate command lifecycle
 
-## Unreleased status observations
+<a id="unreleased-status-observations"></a>
+
+## Read-only status observations
 
 Status panels and the VT 12 Follow plugin add no services or command authority. Panel setup, labels, detail expansion, freshness expiry and registry reconnects are read-only. Generic source details use existing explicit Home Assistant navigation; TI does not execute configured actions or run cutoff policy. [Source requirements](status-panels.md).
 

@@ -20,9 +20,11 @@ On 10 December the same module passed manual frontend checks on Home Assistant C
 
 On 9 December 2026, the preceding versioned candidate (285,228 bytes, SHA-256 `03fff3cdd3a13ae30bc91d9cd29cc0a20519f0363f10c1d97ff12950da0c576a`) passed 213 unit and 271 synthetic Chromium browser checks, including phone, tablet and desktop layouts. Packaging, Marketplace metadata and release-tooling regression checks also passed. Those results apply to that earlier candidate.
 
-## Unreleased VT 12 display support
+<a id="unreleased-vt-12-display-support"></a>
 
-Development source recognises the optional VT 12 Follow plugin through its Home Assistant registry identity and adds read-only status panels. Synthetic model/browser checks cover their observation and configuration boundaries. The dated manual checks below cover the exact development module, including passive VT 12 Follow display. Live control and physical heating have not been tested for this module. The published v1.0.1 module still expects the older core Follow attribute. See [setup, source requirements and limits](status-panels.md) and the [draft v1.0.2 release note](v1.0.2.md).
+## 8 December development-module checks
+
+The 8 December development module recognised the optional VT 12 Follow plugin through its Home Assistant registry identity and added read-only status panels. Synthetic model/browser checks covered their observation and configuration boundaries. The dated manual checks below cover the exact development module, including passive VT 12 Follow display. Live control and physical heating have not been tested for this module. The earlier v1.0.1 release expects the older core Follow attribute. See [setup, source requirements and limits](status-panels.md) and the [v1.0.2 release note](v1.0.2.md).
 
 On 8 December 2026, the development module from [`4b9abae`](https://github.com/senyo888/thermal-intelligence/commit/4b9abaecc4101be400bf05e33b176c7e0b872ac4), 285,228 bytes with SHA-256 `c3be710c3069f4ee9e4ce47f16a18a3a6c0aebe4b482b4e7a4561a8161954c13`, passed bounded manual frontend checks on Home Assistant 2026.12.0 with VT 11.0.1. Rendering, legacy Follow observations, status-panel details and unavailable/stale states, editor cancellation and a fresh browser reload passed. Saved thermostat settings stayed unchanged, and independent service observation recorded no calls during those checks.
 
