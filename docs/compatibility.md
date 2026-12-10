@@ -2,7 +2,7 @@
 
 ## Prepared v1.0.2 candidate
 
-The corrected unreleased v1.0.2 candidate module is 285,802 bytes with SHA-256 `4ee3892fbcb67e1f3d82c1f99b08856c399576efe2b052db7d73986d6ae4af65`. Its package and card-registration version are 1.0.2. It adds recovery after a failed Follow registry subscription, retains hidden but enabled Follow sources, removes absent legacy source attribution and prevents stale editor input from moving to a surviving status-panel row.
+The corrected unreleased v1.0.2 candidate module is 285,817 bytes with SHA-256 `621056bebf2e52bf7f8d34061305961b9f018713548c3da040cbe6526d10d758`. Its package and card-registration version are 1.0.2. It adds recovery after a failed Follow registry subscription, retains hidden but enabled Follow sources, removes absent legacy source attribution and prevents stale editor input from moving to a surviving status-panel row. Failed cleanup of a retired subscription cannot restore its evidence or produce an unhandled rejection.
 
 On 10 December 2026, these corrected bytes passed 217 unit and 277 synthetic Chromium browser checks, including all four row-removal cases, retry recovery and phone, tablet and desktop layouts. Package and Marketplace regression checks also passed. These are offline results, not live installation or heating acceptance.
 

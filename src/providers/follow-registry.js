@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 const enabled = row => row.disabled_by == null;
+const unsubscribeSafely = unsubscribe => {
+  try{Promise.resolve(unsubscribe?.()).catch(()=>{});}catch{/* Retired subscriptions cannot restore proof. */}
+};
 /** VT 12 delegates Follow to a separate integration on the VT device. Names are not identity. */
 export function resolveFollowSource(entries, entity) {
   if (!Array.isArray(entries)) return {status:'unavailable'};
@@ -37,7 +40,7 @@ export class FollowRegistry {
     Promise.resolve().then(()=>this.session===session?hass.connection.subscribeEvents(()=>{
       if(this.session===session)this._reload();
     },'entity_registry_updated'):undefined).then(unsubscribe=>{
-      if(this.session!==session){unsubscribe?.();return;}
+      if(this.session!==session){unsubscribeSafely(unsubscribe);return;}
       if(typeof unsubscribe!=='function')throw Error('Registry observation unavailable');
       this.unsubscribe=unsubscribe;this.retryDelay=1000;this._reload();
     }).catch(()=>{
@@ -64,7 +67,7 @@ export class FollowRegistry {
   stop() {
     ++this.generation;
     clearTimeout(this.retryTimer);this.retryTimer=null;this.retryDelay=1000;
-    try{Promise.resolve(this.unsubscribe?.()).catch(()=>{});}catch{/* A retired session cannot restore proof. */}
+    unsubscribeSafely(this.unsubscribe);
     this.unsubscribe=null;this.session=null;this.proof={status:'idle'};
   }
 }
