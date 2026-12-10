@@ -136,7 +136,7 @@ test('retiring a Follow session cancels its scheduled retry and ignores late sub
   registry.sync(hass,entity,true);await tick();registry.stop();
   t.mock.timers.tick(30000);await tick();assert.equal(attempts,1);
   registry.sync(hass,entity,true);await tick();assert.equal(attempts,2);
-  registry.sync(hass,entity,false);resolveSubscription(()=>unsubscribed++);await tick();
+  registry.sync(hass,entity,false);resolveSubscription(()=>{unsubscribed++;return Promise.reject(Error('cleanup unavailable'));});await tick();
   assert.equal(unsubscribed,1);assert.equal(lists,0);assert.equal(registry.proof.status,'idle');
   t.mock.timers.tick(30000);await tick();assert.equal(attempts,2);
 });
