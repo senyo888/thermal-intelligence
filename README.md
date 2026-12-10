@@ -4,11 +4,10 @@
 
 **Temperature, control and context in one Home Assistant card.**
 
-[![Star Thermal Intelligence on GitHub](https://img.shields.io/github/stars/senyo888/thermal-intelligence?style=flat&label=Star%20TI&color=2e724e&logo=github&logoColor=white)](https://github.com/senyo888/thermal-intelligence) [![Share feedback on GitHub](https://img.shields.io/badge/Feedback-396b92)](https://github.com/senyo888/thermal-intelligence/issues/new/choose) [![Support development on GitHub Sponsors](https://img.shields.io/badge/Support-934e78?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
+[![Latest published release](https://img.shields.io/github/v/release/senyo888/thermal-intelligence?label=Release&color=725691)](https://github.com/senyo888/thermal-intelligence/releases/latest) [![Latest published package manifest version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2Fsenyo888%2Fthermal-intelligence%2Freleases%2Flatest%2Fdownload%2Fmanifest.json&query=%24.version&label=Manifest&color=536b87)](https://github.com/senyo888/thermal-intelligence/releases/latest/download/manifest.json) [![Visit the Thermal Intelligence project site](https://img.shields.io/badge/Project%20site-377980)](https://senyo888.github.io/thermal-intelligence/) [![Marketplace Dashboard card](https://img.shields.io/badge/Marketplace-Dashboard-41BDF5?logo=homeassistant&logoColor=white)](docs/marketplace.md) [![Software licence GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
+[![Star Thermal Intelligence on GitHub](https://img.shields.io/github/stars/senyo888/thermal-intelligence?style=flat&label=Star%20TI&color=2e724e&logo=github&logoColor=white)](https://github.com/senyo888/thermal-intelligence) [![Share feedback on GitHub](https://img.shields.io/badge/Feedback-396b92)](https://github.com/senyo888/thermal-intelligence/issues/new/choose) [![Sponsor Senyo on GitHub](https://img.shields.io/badge/Sponsor-934e78?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
 
 *If TI is useful on your dashboard, consider giving it a GitHub star to help other Home Assistant users find it.*
-
-[![Latest published release](https://img.shields.io/github/v/release/senyo888/thermal-intelligence?label=Release&color=725691)](https://github.com/senyo888/thermal-intelligence/releases/latest) [![Latest published package manifest version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2Fsenyo888%2Fthermal-intelligence%2Freleases%2Flatest%2Fdownload%2Fmanifest.json&query=%24.version&label=Manifest&color=536b87)](https://github.com/senyo888/thermal-intelligence/releases/latest/download/manifest.json) [![Visit the Thermal Intelligence project site](https://img.shields.io/badge/Project%20site-377980)](https://senyo888.github.io/thermal-intelligence/) [![Marketplace Dashboard card](https://img.shields.io/badge/Marketplace-Dashboard-41BDF5?logo=homeassistant&logoColor=white)](docs/marketplace.md) [![Software licence GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
 
 [v1.0.1 release notes](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.1) · [Project site](https://senyo888.github.io/thermal-intelligence/) · [Wiki guides](https://github.com/senyo888/thermal-intelligence/wiki) · [Configuration and YAML](docs/card-configuration.md) · [Compatibility](docs/compatibility.md)
 
@@ -121,7 +120,9 @@ Report vulnerabilities through [private vulnerability reporting](https://github.
 
 ## Support the project
 
-A screenshot or a note about what worked in your room helps me make the next version better. [Share feedback](https://github.com/senyo888/thermal-intelligence/issues/new/choose) or [sponsor development](https://github.com/sponsors/senyo888).
+A screenshot or a note about what worked in your room helps me make the next version better.
+
+[![Star Thermal Intelligence on GitHub](https://img.shields.io/github/stars/senyo888/thermal-intelligence?style=flat&label=Star%20TI&color=2e724e&logo=github&logoColor=white)](https://github.com/senyo888/thermal-intelligence) [![Share feedback on GitHub](https://img.shields.io/badge/Feedback-396b92)](https://github.com/senyo888/thermal-intelligence/issues/new/choose) [![Sponsor Senyo on GitHub](https://img.shields.io/badge/Sponsor-934e78?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
 
 Software is licensed under [GPL-3.0-only](LICENSE). Documentation and artwork have separate [reuse terms](docs/licensing-options.md).
 

@@ -6,7 +6,9 @@ The corrected unreleased v1.0.2 candidate module is 285,817 bytes with SHA-256 `
 
 On 10 December 2026, these corrected bytes passed 217 unit and 277 synthetic Chromium browser checks, including all four row-removal cases, retry recovery and phone, tablet and desktop layouts. Package and Marketplace regression checks also passed. These are offline results, not live installation or heating acceptance.
 
-On 9 December 2026, the preceding versioned candidate (285,228 bytes, SHA-256 `03fff3cdd3a13ae30bc91d9cd29cc0a20519f0363f10c1d97ff12950da0c576a`) passed 213 unit and 271 synthetic Chromium browser checks, including phone, tablet and desktop layouts. Packaging, Marketplace metadata and release-tooling regression checks also passed. Those results belong to that earlier candidate; the corrected package requires its own checks. Neither v1.0.2 package has completed a live installation, update/rollback or Follow transition check. There is no published v1.0.2 download yet.
+On 10 December the same module passed manual frontend checks on Home Assistant Core 2026.12.0 with VT 11.0.1, then on Core 2026.12.1 with VT 12.0.0. With VT 11, 13 cards rendered across five views, the legacy Follow attribute reported Off and the editor preserved the surviving row’s value after an invalid row was removed. With VT 12, three cards rendered after reload. Both configured Follow panels named the switch on the correct device and showed Off. Both cutoff icons showed Limiting. Thermostat settings matched before and after in both trials. Live Follow transitions, physical heating, installer-managed v1.0.2 upgrades and rollback remain unverified.
+
+On 9 December 2026, the preceding versioned candidate (285,228 bytes, SHA-256 `03fff3cdd3a13ae30bc91d9cd29cc0a20519f0363f10c1d97ff12950da0c576a`) passed 213 unit and 271 synthetic Chromium browser checks, including phone, tablet and desktop layouts. Packaging, Marketplace metadata and release-tooling regression checks also passed. Those results apply to that earlier candidate. There is no published v1.0.2 download yet.
 
 ## Unreleased VT 12 display support
 
