@@ -6,6 +6,7 @@
 
 - Read VT 12’s optional Follow Device Changes switch through its Home Assistant registry identity while preserving earlier VT observations.
 - Add optional top-row status panels with reported reasons, supporting readings, source details and explicit unknown/stale states. [Configuration and limits](docs/status-panels.md).
+- Recover from failed Follow registry subscriptions, read hidden but enabled plugin switches, and show no verified source when the legacy attribute is absent. Keep surviving status-panel rows free of removed rows’ unfinished input.
 
 <a name="101"></a>
 

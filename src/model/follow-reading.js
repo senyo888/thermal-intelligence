@@ -8,9 +8,11 @@ export function pluginFollowNeeded(hass, entity) {
 export function followReading(row,hass,config,climate,now,connected) {
   const attrs=hass?.states?.[config.entity]?.attributes??{};
   const type=readOwnPath(attrs,'configuration.type').value;
+  const legacy=readOwnPath(attrs,path);
+  if(!legacy.found)row={...row,source:{entity:null,attribute:null,verified:false}};
   if(typeof type==='string'&&!['over_climate','over_climate_valve'].includes(type))return {...row,status:'unsupported',value:null,detail:'Follow applies to a VT controlling a climate entity.'};
   // An explicitly unknown legacy field is still evidence, not permission to substitute a source.
-  if(readOwnPath(attrs,path).found)return row;
+  if(legacy.found)return row;
   const proof=climate.followSource;
   const note='VT 12 moved Follow to the optional VTherm Follow Device Changes integration. TI reads its switch on this thermostat’s device; it does not install or enable Follow.';
   if(!connected||!climate.available)return {...row,status:'unavailable',value:null,detail:note};

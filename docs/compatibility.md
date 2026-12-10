@@ -2,9 +2,11 @@
 
 ## Prepared v1.0.2 candidate
 
-The unreleased v1.0.2 candidate module is 285,228 bytes with SHA-256 `03fff3cdd3a13ae30bc91d9cd29cc0a20519f0363f10c1d97ff12950da0c576a`. Its package and card-registration version are 1.0.2. Compared with the earlier development module below, the only byte changes are three version strings; its runtime logic is unchanged.
+The corrected unreleased v1.0.2 candidate module is 285,802 bytes with SHA-256 `4ee3892fbcb67e1f3d82c1f99b08856c399576efe2b052db7d73986d6ae4af65`. Its package and card-registration version are 1.0.2. It adds recovery after a failed Follow registry subscription, retains hidden but enabled Follow sources, removes absent legacy source attribution and prevents stale editor input from moving to a surviving status-panel row.
 
-On 9 December 2026, this versioned candidate passed 213 unit and 271 synthetic Chromium browser checks, including phone, tablet and desktop layouts. Packaging, Marketplace metadata and release-tooling regression checks also passed. These are offline checks. The v1.0.2 bytes have not completed a live installation, update/rollback or Follow transition check; earlier observations remain bound to their original module. There is no published v1.0.2 download yet.
+On 10 December 2026, these corrected bytes passed 217 unit and 277 synthetic Chromium browser checks, including all four row-removal cases, retry recovery and phone, tablet and desktop layouts. Package and Marketplace regression checks also passed. These are offline results, not live installation or heating acceptance.
+
+On 9 December 2026, the preceding versioned candidate (285,228 bytes, SHA-256 `03fff3cdd3a13ae30bc91d9cd29cc0a20519f0363f10c1d97ff12950da0c576a`) passed 213 unit and 271 synthetic Chromium browser checks, including phone, tablet and desktop layouts. Packaging, Marketplace metadata and release-tooling regression checks also passed. Those results belong to that earlier candidate; the corrected package requires its own checks. Neither v1.0.2 package has completed a live installation, update/rollback or Follow transition check. There is no published v1.0.2 download yet.
 
 ## Unreleased VT 12 display support
 

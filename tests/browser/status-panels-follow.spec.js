@@ -36,9 +36,66 @@ test('Follow invalidates on plugin removal and recovers through a fresh session 
   await expect(card(page).getByRole('button',{name:/Follow underlying target: Unknown/})).toBeVisible();
   await card(page).getByRole('button',{name:/Follow underlying target: Unknown/}).click();
   await expect(card(page).getByRole('dialog')).toContainText('No matching plugin switch');
+  await expect(card(page).getByRole('dialog')).toContainText('No verified source');
+  await expect(card(page).getByRole('dialog')).not.toContainText('vtherm_over_climate.follow_underlying_temp_change');
+  await expect(card(page).getByRole('button',{name:'Open source details',exact:true})).toHaveCount(0);
   await page.evaluate(()=>{followEntries.push({entity_id:'switch.fixture_follow',platform:'vtherm_follow_device_changes',device_id:'example-vt',unique_id:'new_follow_device_changes'});fixture.hass.connection.socket={};fixture.hass.states['switch.fixture_follow'].state='off';fixture.refresh();});
   await expect(card(page).getByRole('button',{name:'Follow device changes: Off',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>fixture.registryCalls.every(call=>['config/entity_registry/list','config/entity_registry/get'].includes(call.type)))).toBe(true);
+});
+test('hidden enabled Follow switches remain readable',async({page})=>{
+  await setup(page);
+  await page.evaluate(()=>{for(const row of followEntries){row.hidden_by='user';row.disabled_by=null;}for(const listener of registryListeners)listener({data:{action:'update'}});});
+  await expect(card(page).getByRole('button',{name:'Follow device changes: On',exact:true})).toBeVisible();
+  await card(page).getByRole('button',{name:'Follow device changes: On',exact:true}).click();
+  await expect(card(page).getByRole('dialog')).toContainText('switch.fixture_follow');
+});
+test('Follow recovers from subscription failure without recreating the card or session',async({page})=>{
+  await setup(page);
+  await page.evaluate(()=>{
+    window.followSubscriptionsDenied=true;
+    fixture.hass.connection.subscribeEvents=async callback=>{
+      if(followSubscriptionsDenied)throw Error('temporary subscription failure');
+      registryListeners.add(callback);return()=>registryListeners.delete(callback);
+    };
+    fixture.hass.connection.socket={};window.followRecoverySocket=fixture.hass.connection.socket;
+    fixture.refresh();
+  });
+  await expect(card(page).getByRole('button',{name:/Follow underlying target: Unknown/})).toBeVisible();
+  await page.evaluate(()=>{window.followSubscriptionsDenied=false;});
+  await expect(card(page).getByRole('button',{name:'Follow device changes: On',exact:true})).toBeVisible({timeout:5000});
+  expect(await page.evaluate(()=>fixture.hass.connection.socket===followRecoverySocket)).toBe(true);
+});
+
+for(const kind of ['panel','supporting reading','panel label','supporting label'])test(`removing a ${kind} cannot transfer an invalid number buffer to its successor`,async({page})=>{
+  await setup(page);
+  const paths=await page.evaluate(kind=>{
+    const config=structuredClone(fixture.config),panel=config.status_panels[0];
+    const labels=[{value:1,label:'One'},{value:2,label:'Two'}];
+    let field,collection,survivor;
+    if(kind==='panel'){
+      panel.source.max_age_seconds=10;
+      config.status_panels.push({...structuredClone(panel),id:'second',label:'Second panel',source:{...panel.source,max_age_seconds:300}});
+      field='status_panels.0.source.max_age_seconds';collection='status_panels';survivor=300;
+    }else if(kind==='supporting reading'){
+      panel.details[0].max_age_seconds=10;panel.details[1].max_age_seconds=300;
+      field='status_panels.0.details.0.max_age_seconds';collection='status_panels.0.details';survivor=300;
+    }else if(kind==='panel label'){
+      panel.states=labels;field='status_panels.0.states.0.value';collection='status_panels.0.states';survivor=2;
+    }else{
+      panel.details[0].states=labels;field='status_panels.0.details.0.states.0.value';collection='status_panels.0.details.0.states';survivor=2;
+    }
+    fixture.configure(config);fixture.editor.setConfig(config);
+    for(const section of fixture.editor.shadowRoot.querySelectorAll('details'))section.open=true;
+    return {field,collection,survivor};
+  },kind);
+  const e=editor(page),input=e.locator(`[data-field="${paths.field}"]`);
+  await input.fill('');await input.press('e');await input.press('Tab');
+  expect(await input.evaluate(node=>node.validity.badInput)).toBe(true);
+  await e.locator(`[data-action="remove-status-item"][data-row="${paths.collection}"]`).first().click();
+  await expect(e.locator(`[data-field="${paths.field}"]`)).toHaveValue(String(paths.survivor));
+  expect(await page.evaluate(field=>field.split('.').reduce((value,key)=>value?.[key],fixture.config),paths.field)).toBe(paths.survivor);
+  expect(await page.evaluate(()=>fixture.config.status_panels[0].future)).toEqual({keep:true});
 });
 test('visual editor creates and edits panels while preserving unknown fields and other cards',async({page})=>{
   await setup(page);await page.evaluate(()=>fixture.addCard(structuredClone(fixture.config)));
