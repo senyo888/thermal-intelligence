@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-const enabled = row => row.disabled_by == null && row.hidden_by == null;
+const enabled = row => row.disabled_by == null;
 /** VT 12 delegates Follow to a separate integration on the VT device. Names are not identity. */
 export function resolveFollowSource(entries, entity) {
   if (!Array.isArray(entries)) return {status:'unavailable'};
@@ -26,18 +26,28 @@ export class FollowRegistry {
     this.stop(); this.session=session; this.entity=entity;
     if (!active || !entity || !session[2] || !session[3]) return this.proof;
     if (typeof hass?.callWS!=='function' || typeof hass?.connection?.subscribeEvents!=='function') return this.proof={status:'unavailable'};
-    this.proof={status:'loading'};
-    Promise.resolve().then(()=>hass.connection.subscribeEvents(()=>{
+    this._subscribe(session);
+    return this.proof;
+  }
+  _subscribe(session) {
+    if(this.session!==session)return;
+    this.retryTimer=null;
+    const hass=this.hass;
+    this.proof={status:'loading'};this.onChange();
+    Promise.resolve().then(()=>this.session===session?hass.connection.subscribeEvents(()=>{
       if(this.session===session)this._reload();
-    },'entity_registry_updated')).then(unsubscribe=>{
+    },'entity_registry_updated'):undefined).then(unsubscribe=>{
       if(this.session!==session){unsubscribe?.();return;}
       if(typeof unsubscribe!=='function')throw Error('Registry observation unavailable');
-      this.unsubscribe=unsubscribe;this._reload();
+      this.unsubscribe=unsubscribe;this.retryDelay=1000;this._reload();
     }).catch(()=>{
       if(this.session!==session)return;
-      ++this.generation;this.proof={status:'unavailable'};this.onChange();
+      ++this.generation;this.proof={status:'unavailable'};
+      const delay=this.retryDelay;
+      this.retryDelay=Math.min(delay*2,30000);
+      this.retryTimer=setTimeout(()=>this._subscribe(session),delay);
+      this.onChange();
     });
-    return this.proof;
   }
   _reload() {
     const token=++this.generation;
@@ -53,6 +63,7 @@ export class FollowRegistry {
   }
   stop() {
     ++this.generation;
+    clearTimeout(this.retryTimer);this.retryTimer=null;this.retryDelay=1000;
     try{Promise.resolve(this.unsubscribe?.()).catch(()=>{});}catch{/* A retired session cannot restore proof. */}
     this.unsubscribe=null;this.session=null;this.proof={status:'idle'};
   }

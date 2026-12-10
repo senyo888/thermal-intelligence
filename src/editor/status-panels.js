@@ -21,7 +21,14 @@ export function statusPanelsEditor(editor, states) {
   const field=(parent,label,path,value,options={},required=false)=>parent.append(editor._field(label,path.join('.'),value,{
     ...options,onChange:next=>change(path,next===''&&!required?undefined:next,options.rerender===true),
   }));
-  const remove=(parent,label,path,rows,index)=>parent.append(editor._button(label,'remove-status-item',()=>change(path,currentRows(path).filter((_,i)=>i!==index),true),{row:path.join('.')}));
+  const remove=(parent,label,path,rows,index)=>parent.append(editor._button(label,'remove-status-item',()=>{
+    // Removed and shifted rows must not inherit an earlier row's uncommitted input.
+    const prefix=`${path.join('.')}.`;
+    for(const key of editor._buffers.keys()){
+      if(key.startsWith(prefix)&&Number(key.slice(prefix.length).split('.')[0])>=index)editor._buffers.delete(key);
+    }
+    change(path,currentRows(path).filter((_,i)=>i!==index),true);
+  },{row:path.join('.')}));
   function labels(parent,path,rows=[]) {
     const group=node('details');group.dataset.section=path.join('.');group.open=editor._sections.get(group.dataset.section)??false;group.append(node('summary','','Status labels'));
     group.append(node('p','hint','Match exact reported values. Unknown, unavailable and stale readings keep their status. Unrecognised values show Unknown. Without labels, the reported value is shown.'));

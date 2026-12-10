@@ -56,6 +56,26 @@ test('VT 12 Follow uses the exact plugin identity and live switch without enabli
   for(const state of ['unknown','unavailable','invalid']){f.hass.states['switch.renamed_follow'].state=state;assert.notEqual(f.follow().status,'available');}
   f.hass.states['switch.renamed_follow'].state='on';f.hass.states['switch.renamed_follow'].attributes.restored=true;assert.equal(f.follow().status,'unavailable');
 });
+test('hidden but enabled VT and Follow entries retain live observations; disabled entries do not',()=>{
+  const f=fixture();
+  const hidden=entries.map(row=>({...row,hidden_by:'user',disabled_by:null}));
+  const proof=resolveFollowSource(hidden,entity);
+  assert.equal(proof.status,'verified');
+  assert.equal(f.model(proof).vtReadings.find(row=>row.vtKey==='follow').value,'On');
+  hidden[1].disabled_by='user';assert.equal(resolveFollowSource(hidden,entity).status,'disabled');
+  hidden[1].disabled_by=null;hidden[0].disabled_by='user';assert.equal(resolveFollowSource(hidden,entity).status,'unavailable');
+});
+test('unverified plugin Follow never attributes a reading to an absent legacy source',()=>{
+  const f=fixture();
+  for(const status of ['idle','loading','unavailable','ambiguous','not_found','disabled']){
+    const row=f.model({status}).vtReadings.find(row=>row.vtKey==='follow');
+    assert.equal(row.source.entity,null);assert.equal(row.source.attribute,null);assert.equal(row.source.verified,false);
+    assert.equal(row.value,null);
+  }
+  f.hass.connected=false;assert.equal(f.follow().source.entity,null);
+  f.hass.connected=true;f.hass.states[entity].attributes.vtherm_over_climate={follow_underlying_temp_change:null};
+  assert.equal(f.follow().source.entity,entity);assert.equal(f.follow().source.attribute,'vtherm_over_climate.follow_underlying_temp_change');
+});
 test('legacy Follow presence is authoritative even when unknown; unsupported VT types remain explicit',()=>{
   const f=fixture();f.hass.states[entity].attributes.vtherm_over_climate={follow_underlying_temp_change:false};assert.equal(f.follow().value,'Off');
   f.hass.states[entity].attributes.vtherm_over_climate.follow_underlying_temp_change=null;assert.equal(f.follow().status,'unknown');
@@ -85,5 +105,38 @@ test('Follow registry subscribes before listing, invalidates on events and ignor
 test('Follow registry denied subscription cannot reuse proof or issue fallback writes',async()=>{
   const registry=new FollowRegistry(()=>{});let calls=0;
   registry.sync({connected:true,user:{id:'one'},connection:{subscribeEvents:async()=>{throw Error('denied');}},callWS:()=>calls++},entity,true);
-  await tick();assert.equal(registry.proof.status,'unavailable');assert.equal(calls,0);
+  await tick();assert.equal(registry.proof.status,'unavailable');assert.equal(calls,0);registry.stop();
+});
+test('Follow registry retries failed subscriptions with capped backoff and recovers in the same session',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let attempts=0,lists=0,unsubscribed=0,deny=true;
+  const hass={connected:true,user:{id:'one'},connection:{socket:{},subscribeEvents:async()=>{
+    attempts++;if(deny)throw Error('temporarily unavailable');return()=>unsubscribed++;
+  }},callWS:async message=>{assert.equal(message.type,'config/entity_registry/list');lists++;return entries;}};
+  const registry=new FollowRegistry(()=>{});t.after(()=>registry.stop());
+  registry.sync(hass,entity,true);await tick();assert.equal(attempts,1);
+  for(const delay of [1000,2000,4000,8000,16000,30000,30000]){
+    const before=attempts;
+    for(let i=0;i<10;i++)registry.sync(hass,entity,true);
+    t.mock.timers.tick(delay-1);await tick();assert.equal(attempts,before);assert.equal(registry.proof.status,'unavailable');assert.equal(lists,0);
+    t.mock.timers.tick(1);await tick();assert.equal(attempts,before+1);
+  }
+  deny=false;t.mock.timers.tick(30000);await tick();
+  assert.equal(lists,1);assert.equal(registry.proof.status,'verified');
+  const recovered=attempts;t.mock.timers.tick(60000);await tick();assert.equal(attempts,recovered);
+  registry.stop();assert.equal(unsubscribed,1);
+});
+test('retiring a Follow session cancels its scheduled retry and ignores late subscription success',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  let attempts=0,lists=0,resolveSubscription,unsubscribed=0;
+  const hass={connected:true,user:{id:'one'},connection:{socket:{},subscribeEvents:()=>{
+    attempts++;return attempts===1?Promise.reject(Error('temporary')):new Promise(resolve=>resolveSubscription=resolve);
+  }},callWS:()=>{lists++;return Promise.resolve(entries);}};
+  const registry=new FollowRegistry(()=>{});t.after(()=>registry.stop());
+  registry.sync(hass,entity,true);await tick();registry.stop();
+  t.mock.timers.tick(30000);await tick();assert.equal(attempts,1);
+  registry.sync(hass,entity,true);await tick();assert.equal(attempts,2);
+  registry.sync(hass,entity,false);resolveSubscription(()=>unsubscribed++);await tick();
+  assert.equal(unsubscribed,1);assert.equal(lists,0);assert.equal(registry.proof.status,'idle');
+  t.mock.timers.tick(30000);await tick();assert.equal(attempts,2);
 });

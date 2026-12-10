@@ -16,7 +16,7 @@ const finite = value => typeof value === 'number' && Number.isFinite(value) ? va
 const entityId = value => typeof value === 'string' && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value) ? value : '';
 const nativeButton = (entity, label = 'Open source details') => entityId(entity) ? `<button data-dialog-info="${esc(entity)}">${esc(label)}</button>` : '';
 const plainRows = rows => `<dl>${rows.map(row => `<div><dt>${row.entity && entityId(row.entity) ? `<button data-dialog-info="${esc(row.entity)}">${esc(row.label)}</button>` : esc(row.label)}</dt><dd>${esc(row.value ?? 'Unavailable')}</dd></div>`).join('')}</dl>`;
-const sourceText = source => source?.entity ? `${source.entity}${source.attribute ? ` · ${source.attribute}` : ''}` : 'No source configured';
+const sourceText = source => source?.verified === false ? 'No verified source' : source?.entity ? `${source.entity}${source.attribute ? ` · ${source.attribute}` : ''}` : 'No source configured';
 const message = value => value ? `<p class="note" data-dialog-status role="status" aria-live="polite">${esc(value)}</p>` : '';
 
 function standardShell({ view, title, eyebrow, content, footer = '', tone = 'neutral' }) {
