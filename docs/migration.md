@@ -1,6 +1,6 @@
 # Update and rollback
 
-For Thermal Intelligence v1.0.1, update the **existing standalone card**. Keep its saved configuration and a single JavaScript module registration. New cards use **Thermal Intelligence Thermostat** in the picker and `custom:thermal-intelligence-thermostat` in YAML.
+For Thermal Intelligence v1.0.2, update the **existing standalone card**. Keep its saved configuration and a single JavaScript module registration. New cards use **Thermal Intelligence Thermostat** in the picker and `custom:thermal-intelligence-thermostat` in YAML.
 
 <a id="update-an-existing-trial-card"></a>
 
@@ -13,7 +13,7 @@ Save a backup, then update the existing entry in the installer that owns it. On 
 ## Manual installation
 
 1. Retain the current module, resource URL and matching card configuration for recovery.
-2. Download the [v1.0.1 module](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.1/thermal-intelligence.js) and check the [published SHA-256](compatibility.md#101-package).
+2. Download the [v1.0.2 module](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.2/thermal-intelligence.js) and check the [published SHA-256](compatibility.md#102-package).
 3. Save it with a versioned filename and update the existing standalone resource URL. Keep separately owned legacy and unrelated resources.
 4. Open a fresh tab, check the selected thermostat and its readings, then reopen the visual editor to check the configuration. A frontend module update alone does not require a Home Assistant Core restart.
 
@@ -24,7 +24,7 @@ If you want Marketplace to take over a manual installation, complete the [backup
 
 ## Existing card types and settings
 
-v1.0.1 reads dashboards saved with the earlier standalone type `custom:thermal-intelligence-beta-card` and its editor. Keep that saved type. The separate `custom:thermal-intelligence-card` resource belongs to the legacy dashboard. Keep its cards and backend in place.
+v1.0.2 reads dashboards saved with the earlier standalone type `custom:thermal-intelligence-beta-card` and its editor. Keep that saved type. The separate `custom:thermal-intelligence-card` resource belongs to the legacy dashboard. Keep its cards and backend in place.
 
 Explicit enrollment of the optional switch uses schema 2. Keep the previous module and compatible configuration together when changing schema. Unknown settings survive editor round trips. Unsupported schema versions are rejected. Earlier two-boundary humidity guides keep their three-band meaning until you select the four-boundary format. [Configuration](card-configuration.md) · [Optional switch](optional-switch-control.md)
 
@@ -42,9 +42,11 @@ For an installer-managed installation, follow the recovery procedure for that in
 <a id="beta6-optional-switch-configuration"></a>
 <a id="version-notes"></a>
 
-## Preparing for v1.0.2
+<a id="preparing-for-v102"></a>
 
-v1.0.2 is not published yet. Its new Follow display uses the optional Versatile Thermostat v12 plugin and its status panels require the new module. An older explicit Follow telemetry row may still point to the removed core attribute. Preserve the saved configuration, verify the new plugin-backed VT reading, then hide or remove only that obsolete row. [Existing Follow mappings](status-panels.md#existing-explicit-follow-mappings).
+## Updating to v1.0.2
+
+The v1.0.2 Follow display uses the optional Versatile Thermostat v12 plugin and its status panels require the new module. An older explicit Follow telemetry row may still point to the removed core attribute. Preserve the saved configuration, verify the new plugin-backed VT reading, then hide or remove only that obsolete row. [Existing Follow mappings](status-panels.md#existing-explicit-follow-mappings).
 
 Returning to v1.0.1 requires the previous module and matching configuration. It cannot display v1.0.2 status panels or automatically recognise the new Follow plugin. Keep separately owned legacy TI resources in place.
 

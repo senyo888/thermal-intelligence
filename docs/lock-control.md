@@ -4,7 +4,7 @@ The compact icon beside the thermostat name shows the lock state reported by **V
 
 ## Configured and disabled locks
 
-In v1.0.1, the header icon appears only when VT explicitly reports `is_lock_configured: true`. A configured lock can be locked, unlocked, unknown or unavailable; the icon follows that evidence.
+In v1.0.2, the header icon appears only when VT explicitly reports `is_lock_configured: true`. A configured lock can be locked, unlocked, unknown or unavailable; the icon follows that evidence.
 
 If VT explicitly reports `is_lock_configured: false`, a retained `specific_states.is_locked: true` no longer blocks ordinary controls. TI does not send Unlock or change VT configuration. Connection, availability, readiness and the other command checks still apply. Missing or malformed configuration is not treated as disabled and cannot clear a reported user lock.
 

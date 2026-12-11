@@ -9,9 +9,9 @@ Installation images use assisted image editing for anonymisation and were visual
 
 The header is generated presentation artwork, not a screenshot. Documentation and artwork are subject to the separate [reuse terms](licensing-options.md).
 
-## Draft version 1.0.2 release header
+## Version 1.0.2 release header
 
-The [v1.0.2 draft release header](../assets/presentation/thermal-intelligence-v1.0.2-draft-header.png) is a separate ImageGen-assisted version of the existing TI brand artwork. It is titled **VTherm v12 harmonisation** and displays v1.0.2. The release note identifies its draft status separately. It is presentation artwork, not a dashboard screenshot or evidence of release availability. The README and website retain their unversioned brand header.
+The [v1.0.2 release header](../assets/presentation/thermal-intelligence-v1.0.2-draft-header.png) is a separate ImageGen-assisted version of the existing TI brand artwork. It is titled **VTherm v12 harmonisation** and displays v1.0.2. It is presentation artwork, not a dashboard screenshot or evidence of release availability. The README and website retain their unversioned brand header.
 
 ## Version 1.0.1 release header
 

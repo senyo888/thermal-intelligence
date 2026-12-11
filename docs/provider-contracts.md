@@ -1,10 +1,12 @@
 # Provider and observation contracts
 
-## Unreleased Follow plugin observation
+<a id="unreleased-follow-plugin-observation"></a>
 
-When the core Follow attribute is absent, development source uses the `vtherm_follow_device_changes` registry platform, the selected VT device and the plugin switch role to verify one eligible source. Multiple matching switches or VT climates on that device are ambiguous. The switch state is read separately; missing or restored state never means Off. A registry subscription precedes the list read, and registry/session changes invalidate old proof. This route is observation only. [Configuration and limits](status-panels.md).
+## Follow plugin observation
 
-The [v1.0.1 card configuration](card-configuration.md) supports a standard Home Assistant climate entity, optional Versatile Thermostat (VT) response inputs and mapped control-source evidence. The [compatibility record](compatibility.md#101-package) identifies the scenarios exercised on each build.
+When the core Follow attribute is absent, v1.0.2 uses the `vtherm_follow_device_changes` registry platform, the selected VT device and the plugin switch role to verify one eligible source. Multiple matching switches or VT climates on that device are ambiguous. The switch state is read separately; missing or restored state never means Off. A registry subscription precedes the list read, and registry/session changes invalidate old proof. This route is observation only. [Configuration and limits](status-panels.md).
+
+The [v1.0.2 card configuration](card-configuration.md) supports a standard Home Assistant climate entity, optional Versatile Thermostat (VT) response inputs and mapped control-source evidence. The [compatibility record](compatibility.md#102-package) identifies the scenarios exercised on each build.
 
 The adapter references below identify the Home Assistant 2026.10.0 climate API, VT 10.5.1 attributes and the VT 10.6.5 auto start/stop feature. Unit tests use synthetic entities.
 
@@ -91,7 +93,7 @@ Choose the provider readings you want in **Top row icon settings → VT readings
 | Manual / automatic window | `window_manager.window_state` / `window_manager.window_auto_state`, with the corresponding configuration flag |
 | Motion / Presence | `motion_manager.motion_state` / `presence_manager.presence_state`, with configured input health |
 | Power management | `power_manager.overpowering_state` with `is_power_configured` |
-| Follow | Legacy `vtherm_over_climate.follow_underlying_temp_change` when present; unreleased source otherwise observes the verified VT 12 plugin switch. Unsupported for known non-climate VT types. [Plugin contract](#unreleased-follow-plugin-observation). |
+| Follow | Legacy `vtherm_over_climate.follow_underlying_temp_change` when present; v1.0.2 otherwise observes the verified VT 12 plugin switch. Unsupported for known non-climate VT types. [Plugin contract](#follow-plugin-observation). |
 | Humidity | Explicit direct mapping (including empty disable), otherwise existing typed mapping, then a provider-declared input or `current_humidity` |
 
 Energy and power estimates do not depend on the power-limiting configuration flag. Compatible live units are required; units are neither inferred nor converted. Negative consumption/power observations are invalid. Estimated values retain their attribution in the header and details. Configured device power is not a meter observation.
@@ -166,7 +168,7 @@ The source checks use pinned upstream versions:
 - VT regulation implementations: [climate](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_climate.py), [proportional base](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_prop.py), [switch](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_switch.py), [valve](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_valve.py) and [climate with valve regulation](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_climate_valve.py).
 - VT feature managers: [window](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_window_manager.py), [presence](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_presence_manager.py), [motion](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_motion_manager.py), [safety](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_safety_manager.py), [power](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_power_manager.py) and [lock](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_lock_manager.py).
 
-From a checkout of [v1.0.1](https://github.com/senyo888/thermal-intelligence/tree/b9150b79bbc378af5542e39b6ee42de730d6dcfd) with Node.js 22 or newer, run `node --test tests/unit/model.test.mjs`. The synthetic suite checks configuration preservation, identity conflicts, VT readiness/locks, advertised capabilities and services, Celsius/Fahrenheit targets, ranges, non-finite values, quantization, activity wording, own-property observations, units and explicit freshness. Browser integration, authenticated Lab behavior, provider-version upgrades and physical devices require separate evidence; these unit tests do not establish them.
+From a checkout of [v1.0.2](https://github.com/senyo888/thermal-intelligence/tree/8dc48dc44f587201cb2818ca29857c6ab4105b27) with Node.js 22 or newer, run `node --test tests/unit/model.test.mjs`. The synthetic suite checks configuration preservation, identity conflicts, VT readiness/locks, advertised capabilities and services, Celsius/Fahrenheit targets, ranges, non-finite values, quantization, activity wording, own-property observations, units and explicit freshness. Browser integration, authenticated Lab behavior, provider-version upgrades and physical devices require separate evidence; these unit tests do not establish them.
 
 <a id="disabled-vt-lock-configuration-in-beta5"></a>
 

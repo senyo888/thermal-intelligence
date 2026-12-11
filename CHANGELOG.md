@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+<a id="unreleased"></a>
 
-[Draft v1.0.2 release note — VTherm v12 harmonisation](docs/v1.0.2.md). This is a proposed release, not a published package.
+## 1.0.2 — 10 December 2026
+
+[VTherm v12 harmonisation](docs/v1.0.2.md) · [Download v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2)
 
 - Read VT 12’s optional Follow Device Changes switch through its Home Assistant registry identity while preserving earlier VT observations.
 - Add optional top-row status panels with reported reasons, supporting readings, source details and explicit unknown/stale states. [Configuration and limits](docs/status-panels.md).
