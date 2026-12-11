@@ -1,8 +1,8 @@
 # Card configuration
 
-Development source also adds [status panels and VT 12 Follow observations](status-panels.md). These additions are unreleased and are not in the v1.0.1 download.
+v1.0.2 adds [status panels and Versatile Thermostat v12 Follow observations](status-panels.md).
 
-This reference covers the [v1.0.1 Thermostat card](v1.0.1.md). For a guided first room, follow the [settings walkthrough](wiki/Configuration.md). If your picker shows **· RC** or **· Beta**, check the installed version before choosing an [earlier version’s guide](migration.md).
+This reference covers the [v1.0.2 Thermostat card](v1.0.2.md). For a guided first room, follow the [settings walkthrough](wiki/Configuration.md). If your picker shows **· RC** or **· Beta**, check the installed version before choosing an [earlier version’s guide](migration.md).
 
 ## What you need
 
@@ -411,7 +411,7 @@ See [Compatibility](compatibility.md) for authenticated Home Assistant checks an
 
 ## Run the synthetic preview
 
-Use Node.js 22 or newer. Run the following commands from a clean checkout of [v1.0.1](https://github.com/senyo888/thermal-intelligence/tree/b9150b79bbc378af5542e39b6ee42de730d6dcfd).
+Use Node.js 22 or newer. Run the following commands from a clean checkout of [v1.0.2](https://github.com/senyo888/thermal-intelligence/tree/8dc48dc44f587201cb2818ca29857c6ab4105b27).
 
 ```sh
 npm ci

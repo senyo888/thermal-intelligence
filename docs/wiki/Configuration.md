@@ -2,7 +2,7 @@
 
 Start with one room. Once its dial shows the temperature and target you recognise, add the readings you actually use. Each card has its own sources and layout.
 
-In v1.0.1, choose **Thermal Intelligence Thermostat** in the card picker. [Installation guide](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace)
+In v1.0.2, choose **Thermal Intelligence Thermostat** in the card picker. [Installation guide](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace)
 
 ## Get a working dial
 
@@ -66,11 +66,11 @@ The settings groups run **Presets and control source → Primary icons → VT re
 
 ### Follow and status panels in v1.0.2
 
-These settings are available in the v1.0.2 candidate. The published v1.0.1 card reads the older Versatile Thermostat Follow attribute.
+These settings are available from v1.0.2. The v1.0.1 card reads the older Versatile Thermostat Follow attribute.
 
 **To display Follow on Versatile Thermostat v12**, first configure the optional [VTherm Follow Device Changes integration](https://github.com/jmcollin78/vtherm_follow_device_changes). In the dashboard card editor, open **Readings and icons → Top row icon settings**, enable **Follow underlying target** and save. Tap **Follow device changes** on the card to see which switch it found on that thermostat’s device. **Off** means the switch reported Off. **Unknown** means TI could not verify a current state. The icon only reads the switch.
 
-**To explain a warm cutoff**, open **Readings and icons → Status panels**. Select the entity and attribute that report the cutoff state, then add any reason, threshold or temperature your controller exposes. Use **Top row icon settings** to place the icon. Tap it to read the details. Your existing controller still decides when to limit heating. [Panel configuration and examples](https://github.com/senyo888/thermal-intelligence/blob/develop/docs/status-panels.md).
+**To explain a warm cutoff**, open **Readings and icons → Status panels**. Select the entity and attribute that report the cutoff state, then add any reason, threshold or temperature your controller exposes. Use **Top row icon settings** to place the icon. Tap it to read the details. Your existing controller still decides when to limit heating. [Panel configuration and examples](https://github.com/senyo888/thermal-intelligence/blob/efada90df336e84880a2985b48e531cff265625c/docs/status-panels.md).
 
 ## Set up temperature response
 

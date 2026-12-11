@@ -2,7 +2,9 @@
 
 The Marketplace update from v1.0.0 to **v1.0.1** preserved the saved dashboard and its single resource ID on Home Assistant 2026.11.2. All three installed files matched the public downloads. On Home Assistant 2026.11.3, WebKit checks at phone and iPad sizes covered 21 control-source display cases, including unknown and stale sources. Installation and upgrade on older HACS systems remain unverified. [1.0.1 package and dashboard checks](https://github.com/senyo888/thermal-intelligence/blob/main/docs/compatibility.md#101-package).
 
-## v1.0.2 candidate
+<a id="v102-candidate"></a>
+
+## v1.0.2
 
 The same manually installed frontend was checked with two Versatile Thermostat versions on 10 December 2026.
 
@@ -11,7 +13,7 @@ The same manually installed frontend was checked with two Versatile Thermostat v
 | 2026.12.0 | 11.0.1 | All 13 cards rendered across five views. Follow read Off from the thermostat’s existing attribute. Cancelling an editor change preserved the saved settings. |
 | 2026.12.1 | 12.0.0 | Three cards rendered after reload. Both configured Follow icons showed Off and named the matching plugin switch. The warm-cutoff panels displayed the controller’s reported state. |
 
-The checks covered passive display. Live Follow transitions, physical heating and a Marketplace or HACS upgrade to v1.0.2 are still unverified. [Build and test details](https://github.com/senyo888/thermal-intelligence/blob/develop/docs/compatibility.md#prepared-v102-candidate).
+The checks covered passive display. Live Follow transitions, physical heating and a Marketplace or HACS upgrade to v1.0.2 are still unverified. [Build and test details](https://github.com/senyo888/thermal-intelligence/blob/main/docs/compatibility.md#102-package).
 
 ## Report a compatibility issue
 

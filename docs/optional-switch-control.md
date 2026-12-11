@@ -1,6 +1,6 @@
 # Optional switch control
 
-In v1.0.1, a standard thermostat can show one enrolled Home Assistant switch beside Mode and Fan. The card asks for confirmation before sending On or Off. The [migration guide](migration.md) records which earlier versions support this setting.
+In v1.0.2, a standard thermostat can show one enrolled Home Assistant switch beside Mode and Fan. The card asks for confirmation before sending On or Off. The [migration guide](migration.md) records which earlier versions support this setting.
 
 In the visual editor, **Search switches** filters friendly names and exact entity IDs. The selected target stays visible even when it does not match the query or is currently missing. Up to 100 matching options are shown; refine the query for larger inventories. Arrow Down moves from search to the selector. Searching does not select, enroll or send a command.
 
