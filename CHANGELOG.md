@@ -2,6 +2,12 @@
 
 <a id="unreleased"></a>
 
+## 1.0.3-beta.1 — Unreleased
+
+- Open Home Assistant’s native Auto Start/Stop controls for a verified VT plugin switch. Built-in VT switches remain supported. [VT 13 migration guidance](docs/card-configuration.md#before-moving-to-vt-13-alpha)
+- Cancel unfinished temperature adjustments when the mode or preset changes. A matching value after a mode change can no longer confirm an earlier temperature or preset request.
+- Clarify how [Fan Only and Dry](docs/command-contract.md#mode-changes-in-development) can retain a target while the provider withholds a temperature command from the equipment.
+
 ## 1.0.2 — 10 December 2026
 
 [VTherm v12 harmonisation](docs/v1.0.2.md) · [Download v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2)

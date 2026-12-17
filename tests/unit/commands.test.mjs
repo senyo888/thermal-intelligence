@@ -553,3 +553,46 @@ test('submillisecond contrary climate reports supersede a match before acknowled
     assert.equal(f.calls.length, 1);
   }
 });
+
+for (const [service, values, mode] of [
+  ['set_temperature', {temperature:21}, 'fan_only'],
+  ['set_preset_mode', {preset_mode:'comfort'}, 'dry'],
+]) {
+  test(`${service} cannot be confirmed by the same setting in ${mode} or on return`, async () => {
+    for (const acceptedFirst of [true, false]) {
+      const f = setup(), pending = f.request({ service, values });
+      if (acceptedFirst) { f.transport.resolve(); await tick(); }
+      else f.coordinator.observe(state(21, 1, {attributes:values}));
+      f.coordinator.observe(state(21, 2, {state:mode, attributes:values}));
+      assert.equal(f.coordinator.status.phase, 'uncertain');
+      assert.equal(f.coordinator.busy, !acceptedFirst);
+      f.coordinator.observe(state(21, 3, {attributes:values}));
+      f.transport.resolve(); await tick();
+      assert.equal((await pending).phase, 'uncertain');
+      assert.equal(f.coordinator.busy, false);
+      assert.equal(f.calls.length, 1);
+    }
+  });
+}
+
+test('a mode change during synchronous presentation prevents temperature dispatch', async () => {
+  const f = setup({onChange(status) {
+    if (status.phase === 'pending') f.hass.states[ENTITY] = state(19, 1, {state:'dry'});
+  }});
+  const pending = f.request();
+  assert.equal(f.calls.length, 0);
+  assert.equal((await pending).phase, 'failed');
+});
+
+test('changing mode retires displayed target confirmation without rewriting its result', async () => {
+  const f = setup(), pending = f.request();
+  f.transport.resolve(); await tick();
+  f.coordinator.observe(state(21, 2));
+  const result = await pending;
+  f.coordinator.observe(state(21, 1, {state:'dry'}));
+  assert.equal(f.coordinator.presentationStatus.phase, 'observed');
+  f.coordinator.observe(state(21, 3, {state:'dry'}));
+  assert.equal(f.coordinator.presentationStatus.phase, 'idle');
+  assert.equal(f.coordinator.status, result);
+  assert.equal(f.calls.length, 1);
+});
