@@ -15,7 +15,7 @@
 
 Thermal Intelligence puts your thermostat’s current temperature, target and reported activity on one Home Assistant card. Add the readings that help you understand a room. A closed radiator valve and a rising room temperature, for example, can both be true. Tap the status chip for the reported activity, or open a top-row icon to inspect its source.
 
-**Start with your room’s thermostat.** Install [v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2) as a Dashboard card, then choose **Thermal Intelligence Thermostat** in Home Assistant. You can start with just your room’s thermostat.
+**Start with your room’s thermostat.** [Install the card through Marketplace](https://senyo888.github.io/thermal-intelligence/install/) and select [v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2). Choose **Thermal Intelligence Thermostat** in Home Assistant, then follow the [first-room guide](https://senyo888.github.io/thermal-intelligence/first-room/) to set up the dial.
 
 ## Set up your first room
 
