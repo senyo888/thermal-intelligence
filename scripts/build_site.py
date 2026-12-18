@@ -7,6 +7,7 @@ from pathlib import Path
 from string import Template
 from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
+import json
 import re
 import shutil
 
@@ -77,6 +78,20 @@ def public_file(name):
     return path
 
 
+def guide_metadata(title, description, canonical):
+    data = {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "url": canonical,
+        "name": title,
+        "description": description,
+        "isPartOf": {"@id": SITE + "#website"},
+        "about": {"@id": SITE + "#software"},
+    }
+    # Prevent a guide title containing </script> from terminating the data block.
+    return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
+
+
 def render_guides():
     template = Template(public_file("site/guide.html").read_text())
     pages = {}
@@ -88,6 +103,7 @@ def render_guides():
             raise SystemExit(f"Expected a guide title in {slug}.md")
         pages[route] = template.substitute(
             title=escape(heading[2:]), description=escape(description), canonical=SITE + route,
+            structured_data=guide_metadata(heading[2:], description, SITE + route),
             install_current=' aria-current="page"' if route == "install/" else "",
             setup_current=' aria-current="page"' if route == "first-room/" else "",
             article=markdown(source),

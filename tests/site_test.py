@@ -1,12 +1,42 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Exercise internal link validation for the published website."""
+"""Check internal links and structured data for the published website."""
+import json
+import re
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from build_site import Links, SITE, validate_links
+from build_site import Links, SITE, guide_metadata, public_file, render_guides, validate_links
+
+
+class SiteMetadataTests(unittest.TestCase):
+    def metadata(self, html):
+        blocks = re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S)
+        self.assertEqual(len(blocks), 1)
+        return json.loads(blocks[0])
+
+    def test_guides_reference_homepage_entities_and_their_own_canonical(self):
+        home = self.metadata(public_file("site/index.html").read_text())
+        entities = {item["@type"]: item for item in home["@graph"]}
+        site = entities["WebSite"]
+        self.assertEqual(site["url"], SITE)
+        self.assertEqual(site["about"]["@id"], entities["SoftwareSourceCode"]["@id"])
+        for route, html in render_guides().items():
+            with self.subTest(route=route):
+                page = self.metadata(html)
+                self.assertEqual(page["@type"], "WebPage")
+                self.assertEqual(page["url"], SITE + route)
+                self.assertIn(f'<link rel="canonical" href="{page["url"]}">', html)
+                self.assertEqual(page["isPartOf"]["@id"], site["@id"])
+                self.assertEqual(page["about"], site["about"])
+
+    def test_guide_title_cannot_close_the_data_block(self):
+        title = 'Room "A" & B </ScRiPt><p>example</p>'
+        block = guide_metadata(title, "Test", SITE + "install/")
+        self.assertNotIn("<", block)
+        self.assertEqual(json.loads(block)["name"], title)
 
 
 class SiteLinkTests(unittest.TestCase):
