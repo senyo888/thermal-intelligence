@@ -258,3 +258,64 @@ for(const width of [390,768,1440])test(`preset captions sit above their readings
   await expect(dialog(page).getByLabel('Draft top row preview').getByRole('img').first()).toHaveAccessibleName('Control source: House; House policy: Comfort');
   expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
 });
+
+test('plugin navigation checks current availability and registry identity again on every click',async({page})=>{
+  await setup(page);
+  await page.evaluate(()=>{
+    const entity=fixture.config.entity,target='switch.reused_control';
+    const anchor={entity_id:entity,device_id:'device',platform:'versatile_thermostat',unique_id:'room',config_entry_id:'room'};
+    const sw={entity_id:target,device_id:'device',platform:'vtherm_auto_start_stop',unique_id:'room_auto_start_stop_enable',
+      config_entry_id:'global',translation_key:'auto_start_stop_enable'};
+    fixture.hass.callWS=async()=>[anchor,sw];
+    fixture.hass.states[target]={entity_id:target,state:'unavailable',attributes:{}};
+    fixture.refresh();
+  });
+  await card(page).locator('[data-header-telemetry] [data-telemetry-key="vt:auto_start_stop"]').click();
+  const open=dialog(page).getByRole('button',{name:'Open VT auto start/stop controls'});
+  await open.click();await expect(dialog(page)).toContainText('could not be verified');
+  await page.evaluate(()=>{
+    fixture.hass.states['switch.reused_control'].state='off';
+    fixture.hass.entities={
+      [fixture.config.entity]:{entity_id:fixture.config.entity,platform:'versatile_thermostat',device_id:'device'},
+      'switch.reused_control':{entity_id:'switch.reused_control',platform:'template'},
+    };
+    fixture.refresh();
+  });
+  await open.click();await expect(dialog(page)).toContainText('could not be verified');
+  expect(await page.evaluate(()=>nativeDetails)).toEqual([]);
+  await page.evaluate(()=>{
+    fixture.hass.entities['switch.reused_control'].platform='vtherm_auto_start_stop';
+    fixture.hass.states['switch.reused_control'].attributes.restored=true;
+    fixture.refresh();
+  });
+  await open.click();await expect(dialog(page)).toContainText('could not be verified');
+  await page.evaluate(()=>{delete fixture.hass.states['switch.reused_control'].attributes.restored;fixture.refresh();});
+  await open.press('Enter');
+  await expect.poll(()=>page.evaluate(()=>nativeDetails)).toEqual([{entityId:'switch.reused_control'}]);
+  expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
+});
+
+test('a replacement VT device cannot inherit a pending native control lookup',async({page})=>{
+  await setup(page);
+  await page.evaluate(()=>{
+    const entity=fixture.config.entity;
+    fixture.hass.entities={[entity]:{entity_id:entity,device_id:'original',platform:'versatile_thermostat'}};
+    fixture.hass.callWS=()=>new Promise(resolve=>{window.completeLookup=resolve;});
+    fixture.refresh();
+  });
+  await card(page).locator('[data-header-telemetry] [data-telemetry-key="vt:auto_start_stop"]').click();
+  await dialog(page).getByRole('button',{name:'Open VT auto start/stop controls'}).click();
+  await page.evaluate(()=>{
+    const entity=fixture.config.entity,target='switch.new_control';
+    const anchor={entity_id:entity,device_id:'replacement',platform:'versatile_thermostat',unique_id:'new',config_entry_id:'new'};
+    const sw={entity_id:target,device_id:'replacement',platform:'vtherm_auto_start_stop',unique_id:'new_auto_start_stop_enable',
+      config_entry_id:'global',translation_key:'auto_start_stop_enable'};
+    fixture.hass.entities={[entity]:anchor,[target]:sw};
+    fixture.hass.states[target]={entity_id:target,state:'off',attributes:{}};
+    fixture.refresh();
+    completeLookup([anchor,sw]);
+  });
+  await expect(dialog(page)).toContainText('could not be verified');
+  expect(await page.evaluate(()=>nativeDetails)).toEqual([]);
+  expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
+});

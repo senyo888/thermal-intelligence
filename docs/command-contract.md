@@ -26,6 +26,12 @@ The card updates context whenever HA state, selection, preview or configuration 
 
 Only one request may be in flight per card. Rapid subsequent attempts are refused rather than queued. The card may retain an unsubmitted local draft, but must require deliberate interaction to submit it later. Concurrent backend changes are observed; they do not trigger corrective writes from the card.
 
+### Mode changes in development
+
+A new HVAC mode cancels an unfinished dial or keyboard adjustment. Changing the preset also cancels the draft, even when the target stays the same. If a temperature or preset request was already sent, a change of mode ends tracking as uncertain. A matching value in the new mode cannot confirm the previous request. An unsettled service call still blocks new requests. A deliberate HVAC mode request can observe its own transition.
+
+In Fan Only and Dry, the card continues to use the advertised temperature capability and the usual readiness checks. The reported target belongs to the selected thermostat. For example, [VT 13.0.0-alpha1](https://github.com/jmcollin78/versatile_thermostat/releases/tag/13.0.0-alpha1) can store a new target while [withholding temperature commands from an underlying climate](https://github.com/jmcollin78/versatile_thermostat/pull/2371). VT decides what to send when Heat or Cool resumes. TI never replays the earlier request or restores a mode or preset.
+
 ## Status and evidence
 
 | Phase | Meaning |

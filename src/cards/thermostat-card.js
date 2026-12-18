@@ -111,14 +111,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if(typeof this._hass?.callWS!=='function') {
       const node=root.querySelector('[data-vt-feature-status]');if(node)node.textContent='VT switch identity cannot be checked in this connection. Open VT device settings instead.';return;
     }
+    const anchor=this._hass.entities?.[entity];
+    const captured=anchor ? {...anchor} : this._identity?.device_id ? {device_id:this._identity.device_id} : null;
     const token={};this._featureLookup=token;
     const message=text=>{if(current()){const node=root.querySelector('[data-vt-feature-status]');if(node)node.textContent=text;}};
     message('Finding this thermostat’s VT switch…');
     try {
       const entries=await this._hass.callWS({type:'config/entity_registry/list'});
       if(this._featureLookup!==token||!eligible())return;
-      const target=autoStartStopSwitch(entries,entity),state=target?this._hass.states?.[target]:null;
-      if(!target||state?.entity_id!==target||!['on','off'].includes(state.state)) {
+      const target=autoStartStopSwitch(entries,entity,this._hass.entities,captured),state=target?this._hass.states?.[target]:null;
+      if(!target||state?.entity_id!==target||state.attributes?.restored===true||!['on','off'].includes(state.state)) {
         message('A unique available VT auto start/stop switch could not be verified. Open VT device settings to check the feature.');return;
       }
       // No service is dispatched. Subsequent actions belong to HA's native dialog.
@@ -230,7 +232,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     catch (error) { this._draftMessage = error.message; this._draftNoticeKey = {}; this._scheduleRender(); return Promise.resolve(); }
   }
   _targetKey(model) { return model.keys.includes(this._activeTarget) ? this._activeTarget : model.keys[0]; }
-  _signature(model) { return JSON.stringify([this.config.entity, this._configRevision, this._isPreview(), this._targetKey(model), model.ready, model.canSet, model.unit, model.min, model.max, model.step, model.keys, model.targets, model.choices.find(row=>row.key==='hvac_mode')?.value, model.provider]); }
+  _signature(model) { return JSON.stringify([this.config.entity, this._configRevision, this._isPreview(), this._targetKey(model), model.ready, model.canSet, model.unit, model.min, model.max, model.step, model.keys, model.targets, model.state, model.attrs.preset_mode, model.provider]); }
   _startDraft(model = this.model()) { this._draftContext = { session:this._session(), signature:this._signature(model) }; }
   _draftStillValid(model = this.model()) { return !!this._draftContext && this._sameSession(this._draftContext.session, this._session()) && this._draftContext.signature === this._signature(model) && this._guard(model).allowed && !this._coordinator.busy; }
   _cancelDraft(message = '') { this._drag = null; this._draft = null; this._draftContext = null; if (message) { this._draftMessage = message; this._draftNoticeKey = {}; } }

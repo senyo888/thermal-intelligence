@@ -86,6 +86,13 @@ function timestamp(state) {
   return switchTimestamp({ last_updated: raw });
 }
 
+// A stored temperature or preset may survive a mode change. Its value in
+// the new mode cannot confirm an adjustment made in the previous one.
+function modeChanged(request, state) {
+  return (request.service === 'set_temperature' || request.service === 'set_preset_mode')
+    && state?.state !== request.baselineState;
+}
+
 function matches(state, service, values, kind) {
   if (!state || ["unknown", "unavailable"].includes(state.state)) return false;
   if (kind === 'lock') {
@@ -182,7 +189,7 @@ export class CommandCoordinator {
     const status = makeStatus(phase, message, job);
     this._observedPresentation = phase === 'observed' ? {
       context: { ...job.context, hass: undefined }, kind: job.kind,
-      target: job.target, service: job.service, values: job.values,
+      target: job.target, service: job.service, values: job.values, baselineState: job.baselineState,
       timestamp: job.lastTimestamp,
     } : null;
     job.resolve(status);
@@ -204,7 +211,7 @@ export class CommandCoordinator {
         contextKey: job.context.contextKey,
         model: { ready: job.context.ready, lockReady: job.context.lockReady, mapped: job.context.mapped },
       }), job.kind);
-    if (!same) return false;
+    if (!same || modeChanged(job, this._context.hass?.states?.[job.target])) return false;
     if (job.kind === 'mapped') {
       const states = this._context.hass?.states;
       return states?.[job.target]?.entity_id === job.target && ['on', 'off'].includes(states[job.target].state)
@@ -425,6 +432,9 @@ export class CommandCoordinator {
   }
 
   _observedMessage(job) {
+    if (job.service === 'set_temperature' && ['fan_only','dry'].includes(job.baselineState)) {
+      return 'Thermostat target observed. Whether the equipment received a temperature command is unknown.';
+    }
     return job.kind === 'lock' ? 'Requested lock state observed. Versatile Thermostat owns any automatic relocking.'
       : job.kind === 'mapped' ? 'Requested switch state reported after the request. Physical response and causation are unverified.'
       : 'Setting observed. This does not establish physical heating.';
@@ -465,7 +475,7 @@ export class CommandCoordinator {
       const stamp = presentation.kind === 'mapped' ? switchTimestamp(state) : timestamp(state);
       if (['unknown', 'unavailable'].includes(state.state)
           || ((presentation.timestamp === null || stamp === null || stamp >= presentation.timestamp)
-            && !matches(state, presentation.service, presentation.values, presentation.kind))) {
+            && (modeChanged(presentation, state) || !matches(state, presentation.service, presentation.values, presentation.kind)))) {
         this._retirePresentation();
       } else if (stamp !== null && (presentation.timestamp === null || stamp > presentation.timestamp)) {
         presentation.timestamp = stamp;
@@ -492,6 +502,10 @@ export class CommandCoordinator {
       return this.status;
     }
     if (job.lastTimestamp !== null && (nextTimestamp === null || nextTimestamp <= job.lastTimestamp)) return this.status;
+    if (modeChanged(job, state)) {
+      this._retire(job, "Thermostat mode changed. The outcome is uncertain.");
+      return this.status;
+    }
     job.lastObservation = state;
     if (nextTimestamp !== null) job.lastTimestamp = nextTimestamp;
     job.observedMatch = matches(state, job.service, job.values, job.kind);

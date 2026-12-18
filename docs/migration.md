@@ -44,6 +44,10 @@ For an installer-managed installation, follow the recovery procedure for that in
 
 <a id="preparing-for-v102"></a>
 
+## 1.0.3-beta.1 compatibility (unreleased)
+
+Existing card types and saved settings need no changes. Before upgrading the thermostat provider, [check the VT 13 migration guidance](card-configuration.md#before-moving-to-vt-13-alpha). Returning to the v1.0.2 card restores the built-in-only Auto Start/Stop link. It does not restore settings removed by a VT migration. Keep a separate backup of the provider configuration.
+
 ## Updating to v1.0.2
 
 The v1.0.2 Follow display uses the optional Versatile Thermostat v12 plugin and its status panels require the new module. An older explicit Follow telemetry row may still point to the removed core attribute. Preserve the saved configuration, verify the new plugin-backed VT reading, then hide or remove only that obsolete row. [Existing Follow mappings](status-panels.md#existing-explicit-follow-mappings).

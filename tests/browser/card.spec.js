@@ -800,3 +800,69 @@ test('notice expiry and subsequent telemetry refresh preserve the focused native
   await expect(choice).toBeFocused(); expect(await choice.evaluate(node=>node===window.noticeFocusedChoice)).toBe(true);
   expect((await calls(page)).length).toBe(1);
 });
+
+for (const [scenario, mode, back, value] of [
+  ['vt', 'fan_only', 'heat', 21.5],
+  ['fahrenheit', 'dry', 'cool', 71],
+]) test(`${scenario} cancels a stale drag across ${mode} and requires fresh input in ${back}`, async ({page}) => {
+  await reset(page, scenario);
+  await page.evaluate(back => {
+    const s=fixture.hass.states[fixture.config.entity];
+    s.attributes.hvac_modes=['heat','cool','fan_only','dry'];
+    s.state=back; fixture.refresh();
+  },back);
+  const from=await markerCenter(page),to=await pointAtTarget(page,value+2,scenario==='vt'?7:45,scenario==='vt'?30:90);
+  await page.mouse.move(from.x,from.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:4});
+  await expect(marker(page)).toHaveAttribute('aria-valuenow',String(value+2));
+  await page.evaluate(({mode,back})=>{
+    for(const state of [mode,back]) {
+      fixture.hass.states[fixture.config.entity].state=state;fixture.refresh();
+    }
+  },{mode,back});
+  await page.mouse.up();
+  expect(await calls(page)).toEqual([]);
+  await increase(page).click();
+  expect(await calls(page)).toEqual([{domain:'climate',service:'set_temperature',payload:{entity_id:'climate.fixture_thermostat',temperature:value}}]);
+});
+
+test('a preset change cancels an unsubmitted keyboard adjustment even if the target is unchanged',async({page})=>{
+  await reset(page,'vt');
+  await marker(page).focus();await page.keyboard.down('ArrowUp');
+  await expect(marker(page)).toHaveAttribute('aria-valuenow','21.5');
+  await page.evaluate(()=>{fixture.hass.states[fixture.config.entity].attributes.preset_mode='eco';fixture.refresh();});
+  await page.keyboard.up('ArrowUp');
+  expect(await calls(page)).toEqual([]);
+  await expect(marker(page)).toHaveAttribute('aria-valuenow','21');
+});
+
+for (const [mode,back] of [['fan_only','heat'],['dry','cool']]) test(`VT keeps the reported target in ${mode} separate from a previous request`,async({page})=>{
+  await reset(page,'vt');
+  await page.evaluate(back=>{
+    const s=fixture.hass.states[fixture.config.entity];
+    s.attributes.hvac_modes=['heat','cool','fan_only','dry'];s.state=back;
+    fixture.behavior='pending';fixture.refresh();
+  },back);
+  await increase(page).click();
+  await page.evaluate(mode=>{
+    const {entity_id,temperature}=fixture.calls[0].payload;
+    fixture.apply({payload:{entity_id,hvac_mode:mode,temperature}});
+  },mode);
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(()=>{fixture.pending[0].resolve();fixture.behavior='observe';});
+  await expect(increase(page)).toBeEnabled();
+  await expect(target(page)).toHaveText('21.5°C');
+  expect(await page.evaluate(()=>fixture.cards[0]._coordinator.status.phase)).toBe('uncertain');
+  await expect(card(page).locator('[data-header-telemetry] .action-mark')).toHaveCount(0);
+  await increase(page).click();
+  await expect(target(page)).toHaveText('22°C');
+  await expect(card(page).getByRole('status')).toContainText('Thermostat target observed');
+  await expand(page);
+  await card(page).locator('[data-choice="hvac_mode"]').selectOption(back);
+  await expect(increase(page)).toBeEnabled();
+  await card(page).locator('[data-preset="eco"]').click();
+  await expect(increase(page)).toBeEnabled();
+  expect(await calls(page)).toEqual([
+    ['set_temperature',{temperature:21.5}],['set_temperature',{temperature:22}],
+    ['set_hvac_mode',{hvac_mode:back}],['set_preset_mode',{preset_mode:'eco'}],
+  ].map(([service,data])=>({domain:'climate',service,payload:{entity_id:'climate.fixture_thermostat',...data}})));
+});

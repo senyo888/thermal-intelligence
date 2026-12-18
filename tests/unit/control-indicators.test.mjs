@@ -140,3 +140,51 @@ test('required clear attributes reject missing, inherited or uncleared guards',(
   for(const value of [undefined,false,'error',0]) {source.attributes.storage=value;assert.equal(f.row('control:schedule_preset').status,'unknown');assert.equal(compactHeader(f.model()).find(r=>r.key==='control:summary').secondary,null);}
   source.attributes=Object.assign(Object.create({storage:null}),{mode:'Boost',pending:null});assert.equal(f.row('control:schedule_preset').status,'unknown');
 });
+
+test('plugin controls require the exact VT identity even when a historical switch ID is reused',()=>{
+  const anchor={entity_id:entity,platform:'versatile_thermostat',device_id:'device',unique_id:'room',config_entry_id:'room'};
+  const sw={entity_id:'switch.old_enable_auto_start_stop',platform:'vtherm_auto_start_stop',device_id:'device',
+    config_entry_id:'global',unique_id:'room_auto_start_stop_enable',translation_key:'auto_start_stop_enable'};
+  const legacy={...anchor,entity_id:'switch.old',unique_id:'Example_enable_auto_start_stop'};
+  for(const owner of ['global','dedicated']) {
+    assert.equal(autoStartStopSwitch([anchor,{...sw,config_entry_id:owner}],entity),sw.entity_id);
+  }
+  for(const change of [{platform:'template'},{device_id:'other'},{config_entry_id:null},{config_entry_id:'room'},
+    {unique_id:'other_auto_start_stop_enable'},{translation_key:'other'},{hidden_by:'user'},{disabled_by:'integration'},{entity_id:'light.other'}]) {
+    assert.equal(autoStartStopSwitch([anchor,{...sw,...change}],entity),null);
+  }
+  for(const extra of [legacy,{...sw,entity_id:'switch.duplicate'},{...anchor,entity_id:'climate.second'},
+    {...sw,platform:'template'},{...sw,entity_id:'switch.moved',device_id:'other'}]) {
+    assert.equal(autoStartStopSwitch([anchor,sw,extra],entity),null);
+  }
+  for(const change of [{platform:'generic_thermostat'},{unique_id:null},{config_entry_id:'other'},{disabled_by:'user'}]) {
+    assert.equal(autoStartStopSwitch([{...anchor,...change},sw],entity),null);
+  }
+});
+
+test('current HA display metadata can veto an older registry result',()=>{
+  const anchor={entity_id:entity,platform:'versatile_thermostat',device_id:'device',unique_id:'room',config_entry_id:'room'};
+  const sw={entity_id:'switch.feature',platform:'vtherm_auto_start_stop',device_id:'device',
+    config_entry_id:'plugin',unique_id:'room_auto_start_stop_enable',translation_key:'auto_start_stop_enable'};
+  const cached={entity_id:sw.entity_id,platform:sw.platform,device_id:sw.device_id,translation_key:sw.translation_key};
+  const resolve=entry=>autoStartStopSwitch([anchor,sw],entity,{[entity]:anchor,[sw.entity_id]:entry});
+  assert.equal(resolve(cached),sw.entity_id);
+  assert.equal(resolve(undefined),null);
+  for(const change of [{hidden:true},{translation_key:'other'},{platform:'template'},{device_id:'other'}]) {
+    assert.equal(resolve({...cached,...change}),null);
+  }
+  const legacy={...anchor,entity_id:'switch.legacy',unique_id:'Example_enable_auto_start_stop',translation_key:null};
+  assert.equal(autoStartStopSwitch([anchor,legacy],entity,{[entity]:anchor,[legacy.entity_id]:{...legacy,translation_key:undefined}}),legacy.entity_id);
+});
+
+test('absent plugin attributes leave saved observations unknown without changing ordinary controls',()=>{
+  const f=fixture();
+  delete f.attrs.is_auto_start_stop_configured;
+  delete f.attrs.auto_start_stop_manager;
+  f.config.telemetry=[{kind:'custom',entity:'binary_sensor.removed_failure',label:'Failure'}];
+  const saved=structuredClone(f.config);
+  assert.equal(f.row('vt:auto_start_stop').status,'unknown');
+  assert.equal(f.model().canSet,true);
+  assert.equal(f.model().telemetry.find(row=>row.source?.entity==='binary_sensor.removed_failure').status,'unavailable');
+  assert.deepEqual(f.config,saved);
+});

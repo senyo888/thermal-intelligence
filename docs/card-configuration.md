@@ -87,6 +87,12 @@ All are opt-in and require VT identity or an explicitly selected VT adapter. Mis
 
 Tapping a displayed VT icon opens its current observation and available provider details, including window delays/bypass/action, motion delays/presets or power limits. **Open VT device settings** exposes Home Assistant’s existing provider settings route; TI does not edit those settings. See the [source contract](provider-contracts.md#optional-vt-header-readings).
 
+### Before moving to VT 13 alpha
+
+[VT 13.0.0-alpha1](https://github.com/jmcollin78/versatile_thermostat/releases/tag/13.0.0-alpha1) removes the old Auto Start/Stop, heating failure and Auto Fan settings during migration. Keep a backup of the provider configuration and record the options you use. Check each optional plugin and any mapped sensors after migration. A missing Auto Start/Stop report leaves the reading **Unknown**. A removed sensor can leave its saved mapping **Unavailable**. TI keeps your mappings and does not install plugins or change provider settings.
+
+The [VT Dashboard 0.5.0-beta1](https://github.com/bontiv/vtherm_dashboard/releases/tag/v0.5.0-beta1) configuration editor treats VT 11 and 12 as read-only. That restriction applies to Dashboard configuration editing. TI uses the selected climate entity's capabilities and readiness. See [native switch identity](provider-contracts.md#additional-vt-observations-and-native-controls) for the difference between released and development behaviour.
+
 ## Presets, provider and policy icons
 
 The top row uses icons for categorical states, with colour for active states and grey for inactive states. Window Open/Closed uses the corresponding window shape. Hover or press an icon for its name, state, source and available actions. Numerical readings such as outside temperature and humidity retain their values. Missing or invalid observations keep their own status in the details and a small status marker where needed.
