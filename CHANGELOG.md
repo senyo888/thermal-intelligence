@@ -2,6 +2,10 @@
 
 <a id="unreleased"></a>
 
+## 1.0.3-rc.1 — Unreleased
+
+RC1 carries forward the VT compatibility fixes from Beta 1. The picker shows **Thermal Intelligence Thermostat · RC**. Existing cards keep their saved settings. [Compatibility and rollback](docs/migration.md#103-rc1-compatibility-unreleased)
+
 ## 1.0.3-beta.1 — Unreleased
 
 - Open Home Assistant’s native Auto Start/Stop controls for a verified VT plugin switch. Built-in VT switches remain supported. [VT 13 migration guidance](docs/card-configuration.md#before-moving-to-vt-13-alpha)
