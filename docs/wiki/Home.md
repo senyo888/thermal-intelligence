@@ -6,7 +6,7 @@
 
 ## Start here
 
-Search for **Thermal Intelligence** by **senyo888** in the Dashboard catalogue. Install [v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2), then choose **Thermal Intelligence Thermostat** in the card picker. [Marketplace installation](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace) · [HACS on older Home Assistant systems](https://github.com/senyo888/thermal-intelligence/wiki/HACS-custom-repository)
+Search for **Thermal Intelligence** by **senyo888** in the Dashboard catalogue. [Install the card through Marketplace](https://senyo888.github.io/thermal-intelligence/install/) and select [v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2). Then choose **Thermal Intelligence Thermostat** in the card picker. [HACS on older Home Assistant systems](https://github.com/senyo888/thermal-intelligence/wiki/HACS-custom-repository)
 
 **Updating an existing installation?** Update the existing Marketplace or HACS entry to **v1.0.2**, then reopen your saved dashboard in a fresh tab. [Release notes](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2) · [Update and rollback](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md)
 
@@ -14,7 +14,7 @@ Search for **Thermal Intelligence** by **senyo888** in the Dashboard catalogue. 
 
 ## Set up your first room
 
-Start with one thermostat and follow the [first-room walkthrough](https://github.com/senyo888/thermal-intelligence/wiki/Configuration).
+Follow the [first-room guide](https://senyo888.github.io/thermal-intelligence/first-room/) to set up the dial, or open the [configuration walkthrough in the Wiki](https://github.com/senyo888/thermal-intelligence/wiki/Configuration).
 
 1. **Set up your room.** Select a climate entity and save. Expose [VT readings or your own sensors](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#choose-your-sources), then [arrange the header](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#arrange-the-top-row).
 2. **Read the result.** Learn what the [arc, slope ring, status chip and LED](https://github.com/senyo888/thermal-intelligence/wiki/Reading-the-card) tell you. To enable the optional warming response, follow the [temperature response walkthrough](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#set-up-temperature-response).
