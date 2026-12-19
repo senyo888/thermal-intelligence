@@ -525,7 +525,7 @@ footer p {
 .guide h2 { margin-top: 2.5rem; font-size: clamp(1.55rem, 4vw, 2.2rem); }
 .guide li { margin-bottom: .65rem; }
 .guide ol, .guide ul { padding-left: 1.6rem; }
-.guide pre { padding: 1rem; overflow-x: auto; border-radius: 8px; background: #142338; }
+.guide pre { padding: 1rem; white-space: pre-wrap; overflow-x: auto; border-radius: 8px; background: #142338; }
 .guide table { width: 100%; margin: 1.5rem 0; border-collapse: collapse; }
 .guide th, .guide td { padding: .65rem; text-align: left; vertical-align: top; border-bottom: 1px solid #344252; }
 .guide th { background: #142338; }
