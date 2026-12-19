@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="google-site-verification" content="g91Cu5gw-dowDHBnod8JtvFGlNlOc1JDMivKr26t10o">
-<meta name="description" content="Set up a Thermal Intelligence thermostat card in Home Assistant. Explore the setup guide, room sensors and VT readings, or find the installation guide for your version.">
+<meta name="description" content="Try Thermal Intelligence alongside your existing thermostat card. Set up a room in Home Assistant and see temperature trends and radiator valve position together.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0c111b">
-<meta property="og:title" content="Thermal Intelligence — thermostat control for Home Assistant">
-<meta property="og:description" content="Set up your Home Assistant thermostat, choose the room readings you need and explore the card.">
+<meta property="og:title" content="Thermal Intelligence — Home Assistant thermostat card">
+<meta property="og:description" content="See your room temperature, target and reported activity together. Add a trend sensor and a radiator valve reading to see how the room responds.">
 <meta property="og:image" content="https://senyo888.github.io/thermal-intelligence/assets/presentation/thermal-intelligence-header.png">
 <link rel="icon" href="data:,">
 <link rel="canonical" href="https://senyo888.github.io/thermal-intelligence/">
 <link rel="stylesheet" href="styles.css">
-<title>Thermal Intelligence — thermostat control for Home Assistant</title>
+<title>Thermal Intelligence — Home Assistant thermostat card</title>
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -57,12 +57,12 @@
     <p class="eyebrow">Home Assistant thermostat card</p>
     <h1 id="intro">Thermal Intelligence</h1>
     <p class="tagline">Comfort at a glance</p>
-    <p class="lead">See the room temperature, the target and what your thermostat reports. Tap a top-row reading to find out where it came from.</p>
+    <p class="lead">See the room temperature, target and reported activity for a standard thermostat or Versatile Thermostat. Add readings from your sensors and tap any top-row reading to see its source.</p>
     <div class="actions"><a class="button primary" href="install/">Installation guide <span aria-hidden="true">↗</span></a><a class="button" href="first-room/">Set up a room</a></div>
   </div>
 </section>
 <section id="interface" aria-labelledby="states">
-  <div class="section-heading"><p class="eyebrow">Read the room</p><h2 id="states">Every detail has a purpose.</h2><p>The dial, slope ring, status chip and top-row readings each tell you something useful about the room.</p></div>
+  <div class="section-heading"><p class="eyebrow">Read the room</p><h2 id="states">What does the thermostat card show?</h2><p>Compare the target on the dial with the temperature trend on the fine ring. The status chip shows what the thermostat or a mapped radiator valve reports.</p></div>
   <div class="gallery four">
 <figure><a href="assets/presentation/heating-request-example.png"><img src="assets/presentation/heating-request-example.png" alt="TI installation example with a heat request and rising temperature" loading="lazy" decoding="async"></a><figcaption><strong>Heat requested · rising</strong></figcaption></figure>
 <figure><a href="assets/presentation/thermostat-idle-example.png"><img src="assets/presentation/thermostat-idle-example.png" alt="TI installation example near its target temperature" loading="lazy" decoding="async"></a><figcaption><strong>Idle · near target</strong></figcaption></figure>
@@ -83,7 +83,8 @@
 <figure><a href="assets/presentation/trv-open-warming-example.png"><img src="assets/presentation/trv-open-warming-example.png" alt="Installation example with an open valve and rising temperature" loading="lazy" decoding="async"></a><figcaption><strong>TRV open · rising</strong></figcaption></figure>
 <figure><a href="assets/presentation/trv-closed-rising-example.png"><img src="assets/presentation/trv-closed-rising-example.png" alt="Installation example with a closed valve and rising temperature" loading="lazy" decoding="async"></a><figcaption><strong>TRV closed · still rising</strong></figcaption></figure>
 </div>
-  <p class="image-note">TRV means thermostatic radiator valve. These installation examples show how valve position and temperature trend can vary independently.</p>
+  <p class="image-note">In both examples the room temperature is rising. In the second, the thermostatic radiator valve (TRV) reports 0% open. The room can keep warming after the valve closes.</p>
+  <p><a href="first-room/#add-valve-position-and-temperature-trend">Show valve position and temperature trend on your card</a> with the visual editor or a YAML example.</p>
   <p class="guide-link"><a href="https://github.com/senyo888/thermal-intelligence/wiki/Reading-the-card">Explore the colours and observations →</a></p>
 </section>
 <section aria-labelledby="personal">

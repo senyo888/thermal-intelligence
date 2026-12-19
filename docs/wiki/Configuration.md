@@ -1,6 +1,10 @@
 # Configure your first thermostat
 
-Start with one room. Once its dial shows the temperature and target you recognise, add the readings you actually use. Each card has its own sources and layout.
+Start with one room and a `climate.*` entity. Thermal Intelligence works with a standard thermostat or Versatile Thermostat. Adding the card leaves your schedules in place.
+
+**Already using the [built-in Home Assistant thermostat card](https://www.home-assistant.io/dashboards/thermostat/)?** Add Thermal Intelligence beside it and select the same climate entity. Compare the readings without changing the target. Each card has its own display settings, but both control the same thermostat.
+
+If your existing card uses a `water_heater.*` entity, keep it. Thermal Intelligence requires a climate entity.
 
 In v1.0.2, choose **Thermal Intelligence Thermostat** in the card picker. [Installation guide](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace)
 
@@ -17,6 +21,26 @@ In v1.0.2, choose **Thermal Intelligence Thermostat** in the card picker. [Insta
 type: custom:thermal-intelligence-thermostat
 entity: climate.example_room
 ```
+
+## Add valve position and temperature trend
+
+**Why does the card show a closed valve and a rising temperature?** A thermostatic radiator valve (TRV) reports its opening. A separate sensor measures how fast the room temperature is changing. The radiator can stay warm after the valve closes.
+
+In the dashboard editor, open **Readings and icons**. Fill in either or both fields, check the preview and choose **Save**.
+
+- **Optional TRV opening sensor (%)** — choose a sensor that reports valve position from 0 to 100%.
+- **Optional trend entity** — choose a sensor that reports the room’s temperature change per hour or minute. If you only have a temperature in degrees, [create a rate with the Derivative helper](#set-up-temperature-response).
+
+For a new card, paste this YAML into the code editor and replace the example IDs with your own. Keep each setting on one line and omit any sensor you don’t use.
+
+```yaml
+type: custom:thermal-intelligence-thermostat
+entity: climate.example_room
+valve_position_entity: sensor.example_valve_opening
+trend_entity: sensor.example_temperature_rate
+```
+
+With a valve reading of **0%** and a trend of **+0.30 °C/h**, look for **TRV Closed** and **Rising**. Neither reading tells you whether the boiler is firing. If you see **Trend unavailable**, check that the sensor reports a number and a rate unit such as `°C/h` or `°F/h`.
 
 ## Fahrenheit or Celsius
 
