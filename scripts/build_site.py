@@ -21,7 +21,7 @@ WIKI = "https://github.com/senyo888/thermal-intelligence/wiki/"
 # Only these reviewed Wiki sources are published on the website.
 GUIDES = {
     "install/": ("Installing-with-Marketplace", "Install the Thermal Intelligence thermostat card through Home Assistant Marketplace."),
-    "first-room/": ("Configuration", "Set up your first Thermal Intelligence thermostat in Home Assistant and choose the readings for your room."),
+    "first-room/": ("Configuration", "Set up a thermostat card in Home Assistant with the visual editor or YAML. Add radiator valve position and a room temperature trend to your dial."),
 }
 
 
