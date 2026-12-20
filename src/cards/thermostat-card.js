@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { bindHumidityTrack } from './humidity-track.js';
 import { normalizeConfig, snapshotDialogConfig, CARD_TYPE, EDITOR_TAG } from '../model/config.js';
+import { IDENTITY_REQUIRED, lyricPlatformConflict } from '../providers/identity.js';
 import { FollowRegistry } from '../providers/follow-registry.js';
 import { pluginFollowNeeded } from '../model/follow-reading.js';
 import { buildModel, targetPayload, targetBoundary, quantize } from '../model/climate.js';
@@ -30,6 +31,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._animationOffset = Date.now() % 4000;
     this.config = normalizeConfig({}); this._preview = false; this._editMode = false;
     this._identity = null; this._identityToken = 0; this._knownVT = new Set(); this._vtByConnection = new WeakMap(); this._configRevision = 0;
+    // A known Lyric or disputed entity requires registry proof even with an
+    // explicit adapter. A non-null candidate also requires a matching WS read.
+    this._requiredIdentities = new Map();
     this._open = false; this._activeTarget = 'temperature'; this._registryStatus = 'idle';
     this._coordinator = new CommandCoordinator({ onChange: status => {
       this._manualFeedback=null;
@@ -132,11 +136,19 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const next = this._session();
     if (this._sameSession(this._identityContext, next)) return;
     this._featureLookup=null;
+    // Carry the need for proof across reconnects, never the old session's platform.
+    for (const entity of this._requiredIdentities.keys()) this._requiredIdentities.set(entity, null);
     this._identityContext = next; this._identityToken++; this._registryKey = null; this._identity = null; this._registryStatus = 'idle';
     if (next.connection && typeof next.connection === 'object') {
       if (!this._vtByConnection.has(next.connection)) this._vtByConnection.set(next.connection, new Set());
       this._knownVT = this._vtByConnection.get(next.connection);
     } else this._knownVT = new Set();
+  }
+  _invalidateIdentity(platform) {
+    this._identity = IDENTITY_REQUIRED;
+    // Keep a distinct candidate for every change so an earlier reply cannot
+    // verify a replacement that switched away and back during the lookup.
+    this._requiredIdentities.set(this.config.entity, { platform });
   }
   async _refreshIdentity() {
     const hass = this._hass, entity = this.config.entity;
@@ -146,13 +158,29 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if (this._registryKey !== key) {
       this._registryKey = key; this._registryAttempts = 0; this._registryRetryAt = 0; this._registryStatus = 'idle';
     }
-    if (this._registryStatus === 'verified' || this._registryStatus === 'loading') return;
-    if (this._knownVT.has(entity)) this._identity = { entity_id: entity, platform: 'versatile_thermostat' };
-    if (hass.connected !== true) { this._registryStatus = 'unavailable'; return; }
     const cached = hass.entities?.[entity];
-    if (cached?.entity_id === entity && typeof cached.platform === 'string' && cached.platform.trim()) {
+    const validCache = cached?.entity_id === entity && typeof cached.platform === 'string' && cached.platform.trim();
+    if (this._registryStatus === 'verified') {
+      if (!lyricPlatformConflict(this._identity, cached)) return;
+      this._registryStatus = 'unavailable';
+      this._invalidateIdentity(cached.platform);
+    }
+    // A conflicting row cannot confirm itself. Require an independent read in
+    // this session, even if the row disappears or the adapter is explicit.
+    if (this._requiredIdentities.has(entity)) {
+      this._identity = IDENTITY_REQUIRED;
+      const pending = this._requiredIdentities.get(entity);
+      if (pending && validCache && pending.platform !== cached.platform) this._invalidateIdentity(cached.platform);
+    } else if (this._knownVT.has(entity)) this._identity = { entity_id: entity, platform: 'versatile_thermostat' };
+    if (hass.connected !== true) { this._registryStatus = 'unavailable'; return; }
+    const expected = this._requiredIdentities.get(entity);
+    if (validCache && !expected) {
+      // Fresh metadata may arrive while the initial read is in flight.
+      // Supersede it before a late failure or older platform can take effect.
+      this._identityToken++;
       this._acceptIdentity(cached); return;
     }
+    if (this._registryStatus === 'loading') return;
     if (typeof hass.callWS !== 'function') { this._registryStatus = 'unavailable'; return; }
     // Only later hass updates trigger retries. A valid cache may recover even
     // after the three-attempt budget; never poll or replay a thermostat command.
@@ -164,6 +192,15 @@ export class ThermalIntelligenceCard extends HTMLElement {
       const entry = await hass.callWS({ type: 'config/entity_registry/get', entity_id: entity });
       if (token !== this._identityToken || !this._sameSession(session, this._session()) || this.config.entity !== entity) return;
       if (entry?.entity_id !== entity || typeof entry.platform !== 'string' || !entry.platform.trim()) throw new Error('Invalid identity');
+      const current = this._hass.entities?.[entity];
+      if (lyricPlatformConflict(entry, current)) {
+        this._invalidateIdentity(current.platform);
+        throw new Error('Conflicting registry response');
+      }
+      if (expected && (entry.platform !== expected.platform || expected !== this._requiredIdentities.get(entity)
+          || (current && (current.entity_id !== entity || current.platform !== expected.platform)))) {
+        throw new Error('Registry identity changed during lookup');
+      }
       this._acceptIdentity(entry);
     } catch {
       if (token !== this._identityToken || !this._sameSession(session, this._session())) return;
@@ -173,6 +210,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._updateContext(); this._scheduleRender();
   }
   _acceptIdentity(entry) {
+    if (entry.platform === 'lyric') this._requiredIdentities.set(entry.entity_id, null);
+    else this._requiredIdentities.delete(entry.entity_id);
     this._identity = { entity_id: entry.entity_id, platform: entry.platform, device_id:entry.device_id };
     if (entry.platform === 'versatile_thermostat') this._knownVT.add(entry.entity_id);
     else this._knownVT.delete(entry.entity_id);

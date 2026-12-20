@@ -249,6 +249,8 @@ async function lyricState(page, mode, temperature = null) {
   await page.evaluate(({ mode, temperature }) => {
     const id = fixture.config.entity;
     fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+    // Keep the simulated registry API consistent with the Lyric fixture.
+    fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'lyric' });
     const state = fixture.hass.states[id];
     state.state = mode;
     Object.assign(state.attributes, {
@@ -313,6 +315,193 @@ test('Lyric retains its read-only explanation without valve data and rechecks a 
     fixture.refresh();
   });
   await expect(increase(page)).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const [initial, replacement] of [['lyric', 'generic_thermostat'], ['generic_thermostat', 'lyric']]) {
+  for (const adapter of ['auto', 'standard']) {
+    test(`Lyric conflict from ${initial} stays blocked through a missing row (${adapter})`, async ({ page }) => {
+      await page.clock.install();
+      await page.evaluate(({ initial, adapter }) => {
+        const id = fixture.config.entity;
+        fixture.hass.entities = { [id]: { entity_id: id, platform: initial } };
+        fixture.configure({ ...fixture.config, adapter });
+        fixture.registryFailure = true;
+      }, { initial, adapter });
+      await expect(increase(page)).toBeEnabled();
+      await marker(page).focus();
+      await page.keyboard.down('ArrowUp');
+      await expect(marker(page)).toHaveAttribute('aria-valuenow', '21.5');
+      await page.evaluate(platform => {
+        fixture.hass.entities[fixture.config.entity].platform = platform;
+        fixture.refresh();
+      }, replacement);
+      await page.keyboard.up('ArrowUp');
+      await expect(increase(page)).toBeDisabled();
+      await page.evaluate(() => { fixture.hass.entities = {}; fixture.refresh(); });
+      await expect(increase(page)).toBeDisabled();
+      await page.evaluate(async () => {
+        const card = fixture.cards[0];
+        await card._temperature(22);
+        await card._request('set_hvac_mode', { hvac_mode: 'off' });
+      });
+      expect(await calls(page)).toEqual([]);
+
+      await page.clock.runFor(1000);
+      await page.evaluate(platform => {
+        fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform });
+        fixture.refresh();
+      }, replacement);
+      await expect(increase(page)).toBeEnabled();
+      expect(await page.evaluate(() => fixture.cards[0].model().provider.evidence)).toContain(replacement);
+      expect(await calls(page)).toEqual([]);
+      await increase(page).click();
+      expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+        payload: { entity_id: 'climate.fixture_thermostat', temperature: 21.5 } }]);
+    });
+  }
+}
+
+test('Lyric conflict rejects a stale registry response and survives reconnect without fallback', async ({ page }) => {
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'generic_thermostat' } };
+    fixture.configure({ ...fixture.config, adapter: 'standard' });
+    fixture.hass.callWS = () => new Promise(resolve => { window.finishRegistry = resolve; });
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+    fixture.refresh();
+  });
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities = {};
+    fixture.hass.connection.socket = {};
+    fixture.hass.callWS = async () => { throw new Error('Registry unavailable'); };
+    fixture.refresh();
+    window.finishRegistry({ entity_id: id, platform: 'lyric' });
+  });
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+    fixture.hass.connection.socket = {};
+    fixture.refresh();
+  });
+  await expect(increase(page)).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+test('a Lyric lookup that disagrees with the frontend cannot authorise controls after the row disappears', async ({ page }) => {
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+    fixture.refresh(); // The registry API still reports generic_thermostat.
+  });
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => { fixture.hass.entities = {}; fixture.refresh(); });
+  await expect(increase(page)).toBeDisabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+test('a Lyric conflict survives adapter edits without disabling a different thermostat', async ({ page }) => {
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+    fixture.registryFailure = true;
+    fixture.refresh();
+  });
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => {
+    fixture.configure({ ...fixture.config, adapter: 'standard' });
+  });
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => {
+    fixture.hass.entities = {};
+    fixture.configure({ ...fixture.config, entity: 'climate.fixture_secondary' });
+  });
+  await expect(increase(page)).toBeEnabled();
+  await page.evaluate(() => fixture.configure({ ...fixture.config, entity: 'climate.fixture_thermostat' }));
+  await expect(increase(page)).toBeDisabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+test('a second Lyric platform change retires an in-flight check without replaying a pending adjustment', async ({ page }) => {
+  await page.evaluate(() => { fixture.behavior = 'pending'; });
+  await increase(page).click();
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.callWS = () => new Promise(resolve => { window.finishRegistry = resolve; });
+    for (const platform of ['lyric', 'generic_thermostat', 'lyric']) {
+      fixture.hass.entities = { [id]: { entity_id: id, platform } };
+      fixture.refresh();
+    }
+    fixture.hass.entities = {};
+    fixture.refresh();
+    fixture.pending[0].resolve();
+    window.finishRegistry({ entity_id: id, platform: 'lyric' });
+  });
+  await expect(increase(page)).toBeDisabled();
+  expect(await page.evaluate(() => fixture.cards[0].model().ready)).toBe(false);
+  expect(await calls(page)).toHaveLength(1);
+});
+
+for (const scenario of ['failed', 'late', 'reconnect']) {
+  test(`Lyric evidence arriving during a ${scenario} lookup prevents generic range commands`, async ({ page }) => {
+    await page.evaluate(scenario => {
+      const id = fixture.config.entity;
+      if (scenario === 'reconnect') {
+        fixture.registryFailure = true;
+        fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+        fixture.refresh();
+      }
+      fixture.hass.entities = {};
+      fixture.hass.connection.socket = {};
+      fixture.hass.callWS = () => new Promise((resolve, reject) => { window.lookup = { resolve, reject }; });
+      Object.assign(fixture.hass.states[id].attributes, {
+        supported_features: 2, temperature: null, target_temp_low: 19, target_temp_high: 24,
+      });
+      fixture.configure({ ...fixture.config, adapter: scenario === 'failed' ? 'standard' : 'auto' });
+      fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+      fixture.refresh();
+      if (scenario === 'failed') window.lookup.reject(new Error('Registry unavailable'));
+      else {
+        fixture.hass.entities = {};
+        fixture.refresh();
+        window.lookup.resolve({ entity_id: id, platform: 'generic_thermostat' });
+      }
+    }, scenario);
+    await page.evaluate(() => fixture.cards[0]._temperature(20, 'target_temp_low'));
+    expect(await calls(page)).toEqual([]);
+    await expect(increase(page, 'target_temp_low')).toHaveCount(0);
+    expect(await page.evaluate(() => fixture.cards[0].model().provider.evidence)).toContain('lyric');
+  });
+}
+
+test('a failed lookup after editing a Lyric card cannot relax its target rules', async ({ page }) => {
+  await lyricState(page, 'heat', 20);
+  await expect(increase(page)).toBeEnabled();
+  await page.evaluate(() => {
+    fixture.hass.entities = {};
+    fixture.hass.callWS = async () => { throw new Error('Registry unavailable'); };
+    fixture.configure({ ...fixture.config, adapter: 'standard' });
+  });
+  await expect(increase(page)).toBeDisabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+test('a VT row received during a lookup retains readiness restrictions after a late generic reply', async ({ page }) => {
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.states[id].attributes.is_ready = false;
+    fixture.hass.callWS = () => new Promise(resolve => { window.finishRegistry = resolve; });
+    fixture.hass.connection.socket = {};
+    fixture.refresh();
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'versatile_thermostat' } };
+    fixture.refresh();
+    window.finishRegistry({ entity_id: id, platform: 'generic_thermostat' });
+  });
+  await expect(increase(page)).toBeDisabled();
+  expect(await page.evaluate(() => fixture.cards[0].model().provider.kind)).toBe('vtherm');
   expect(await calls(page)).toEqual([]);
 });
 

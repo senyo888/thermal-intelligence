@@ -384,6 +384,21 @@ test('Lyric range display requires verified identity, a null single target and t
   }
 });
 
+test('a Lyric identity conflict disables all climate choices without weakening VT readiness', () => {
+  for (const [verified, replacement] of [[lyric, identity], [identity, lyric], [lyric, vtIdentity]]) {
+    const h = { ...fixture({ temperature: 20 }), entities: { [entity]: replacement } };
+    const m = buildModel(h, { entity, adapter: 'standard' }, verified);
+    assert.equal(m.provider.status, 'invalid');
+    assert.equal(m.ready, false);
+    assert.equal(m.choices.some(choice => choice.enabled), false);
+    assert.throws(() => targetPayload(m, 'temperature', 21));
+  }
+  const h = { ...fixture({ temperature: 20, is_ready: false }), entities: { [entity]: lyric } };
+  const vt = buildModel(h, { entity, adapter: 'standard' }, vtIdentity);
+  assert.equal(vt.provider.kind, 'vtherm');
+  assert.equal(vt.canSet, false);
+});
+
 test('Lyric never substitutes a different payload shape for the reported mode', () => {
   const h = fixture({ ...changeover, supported_features: 2 });
   const state = h.states[entity];

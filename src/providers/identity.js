@@ -3,22 +3,26 @@ import { readOwnPath } from '../model/telemetry.js';
 
 const own = (object, key) => object != null && Object.hasOwn(object, key);
 
-/** Identity is supplied only after a successful entity-registry lookup. */
+// Missing proof can allow an explicit adapter. Conflicting proof never can.
+export const IDENTITY_REQUIRED = Symbol('registry proof required');
+
+export function lyricPlatformConflict(identity, entry) {
+  if (!identity?.platform || !entry?.platform || identity.platform === 'versatile_thermostat') return false;
+  return entry.entity_id === identity.entity_id && entry.platform !== identity.platform
+    && (identity.platform === 'lyric' || entry.platform === 'lyric');
+}
+
 export function resolveProvider(config, identity, currentEntry) {
   const unknown = (status, reason) => ({ kind: 'unknown', status, label: 'Provider unverified', evidence: 'No matching registry evidence', reason });
   if (!config.entity) return unknown('unconfigured', 'Select a climate entity.');
+  if (identity === IDENTITY_REQUIRED || lyricPlatformConflict(identity, currentEntry)) {
+    return unknown('invalid', 'Controls are paused until Home Assistant verifies the thermostat provider.');
+  }
   if (identity !== null && identity !== undefined) {
     if (!own(identity, 'entity_id') || identity.entity_id !== config.entity || !own(identity, 'platform') || typeof identity.platform !== 'string' || !identity.platform.trim()) {
       return unknown('invalid', 'Registry identity does not match the selected entity.');
     }
     const isVT = identity.platform === 'versatile_thermostat';
-    // A replacement entity can reuse the same ID within a session. Do not
-    // carry Lyric's target rules across conflicting platform observations.
-    if (!isVT && currentEntry?.entity_id === config.entity && currentEntry.platform
-        && currentEntry.platform !== identity.platform
-        && (identity.platform === 'lyric' || currentEntry.platform === 'lyric')) {
-      return unknown('invalid', 'Thermostat provider changed. Reopen the card to verify its controls.');
-    }
     if (!isVT && config.adapter === 'vtherm') return unknown('invalid', 'The selected VT adapter conflicts with the entity registry.');
     return {
       kind: isVT ? 'vtherm' : 'standard', status: 'verified',
