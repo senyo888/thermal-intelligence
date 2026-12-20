@@ -519,9 +519,10 @@ export class CommandCoordinator {
     return this.status;
   }
 
-  cancel(reason = "Tracking stopped; the request outcome is uncertain.") {
-    if (this._observedPresentation) this._retirePresentation();
-    if (this._job) this._retire(this._job, reason);
+  cancel(reason = "Tracking stopped; the request outcome is uncertain.", { kind } = {}) {
+    // Mapped switches have independent proof and still follow updateContext.
+    if (this._observedPresentation && (!kind || this._observedPresentation.kind === kind)) this._retirePresentation();
+    if (this._job && (!kind || this._job.kind === kind)) this._retire(this._job, reason);
     return this.status;
   }
 

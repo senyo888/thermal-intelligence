@@ -390,6 +390,13 @@ test('Lyric conflict rejects a stale registry response and survives reconnect wi
     fixture.hass.connection.socket = {};
     fixture.refresh();
   });
+  // The new socket still cannot verify the disputed row while reads fail.
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => {
+    fixture.hass.connection.socket = {};
+    fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'lyric' });
+    fixture.refresh();
+  });
   await expect(increase(page)).toBeEnabled();
   expect(await calls(page)).toEqual([]);
 });
@@ -528,6 +535,90 @@ for (const scenario of ['failed', 'late', 'reconnect']) {
     expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
       payload: { entity_id: 'climate.fixture_thermostat', target_temp_low: 19.5, target_temp_high: 24 } }]);
   });
+}
+
+test('a matching Lyric row alone cannot restore controls after a name edit', async ({ page }) => {
+  await lyricState(page, 'heat', 20);
+  await expect(increase(page)).toBeEnabled();
+  await page.evaluate(() => {
+    fixture.hass.callWS = async () => { throw new Error('Offline'); };
+    fixture.configure({ ...fixture.config, name: 'Edited' });
+    fixture.refresh();
+    return fixture.cards[0]._temperature(21);
+  });
+  expect(await calls(page)).toEqual([]);
+  await expect(increase(page)).toBeDisabled();
+});
+
+for (const timing of ['before the read', 'during the read', 'after failure']) {
+  test(`Lyric edits require fresh proof when a generic row arrives ${timing}`, async ({ page }) => {
+    await page.clock.install();
+    await lyricState(page, 'heat');
+    await expect(card(page).locator('.condition')).toContainText(/read.only/i);
+    await page.evaluate(timing => {
+      const id = fixture.config.entity;
+      fixture.hass.states[id].attributes.supported_features = 2;
+      const generic = { [id]: { entity_id: id, platform: 'generic_thermostat' } };
+      fixture.hass.entities = timing === 'before the read' ? generic : {};
+      fixture.hass.callWS = () => new Promise((_, reject) => { window.rejectLookup = reject; });
+      fixture.configure({ ...fixture.config, adapter: 'standard' });
+      if (timing === 'during the read') { fixture.hass.entities = generic; fixture.refresh(); }
+      window.rejectLookup(new Error('Offline'));
+    }, timing);
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.hass.entities = { [id]: { entity_id: id, platform: 'generic_thermostat' } };
+      fixture.refresh();
+      return fixture.cards[0]._temperature(20, 'target_temp_low');
+    });
+    expect(await calls(page)).toEqual([]);
+    await expect(increase(page, 'target_temp_low')).toBeDisabled();
+    await page.clock.runFor(1000);
+    await page.evaluate(() => {
+      fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'generic_thermostat' });
+      fixture.refresh();
+    });
+    await expect(increase(page, 'target_temp_low')).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+    await increase(page, 'target_temp_low').click();
+    expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+      payload: { entity_id: 'climate.fixture_thermostat', target_temp_low: 19.5, target_temp_high: 24 } }]);
+  });
+}
+
+for (const interruption of ['edit', 'reattach']) {
+  for (const removal of ['before', 'after']) {
+    test(`standard range recovers when a provisional Lyric row vanishes ${removal} ${interruption}`, async ({ page }) => {
+      await page.evaluate(({ interruption, removal }) => {
+        const id = fixture.config.entity;
+        Object.assign(fixture.hass.states[id].attributes, {
+          supported_features: 2, temperature: null, target_temp_low: 19, target_temp_high: 24,
+        });
+        window.reads = [];
+        fixture.hass.callWS = () => new Promise(resolve => window.reads.push(resolve));
+        fixture.hass.connection.socket = {};
+        fixture.refresh();
+        fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+        fixture.refresh();
+        if (removal === 'before') { fixture.hass.entities = {}; fixture.refresh(); }
+        if (interruption === 'edit') fixture.configure({ ...fixture.config, name: 'Edited' });
+        else {
+          const card = fixture.cards[0], parent = card.parentNode;
+          card.remove();
+          parent.append(card);
+        }
+        if (removal === 'after') { fixture.hass.entities = {}; fixture.refresh(); }
+        window.reads[0]({ entity_id: id, platform: 'lyric' });
+      }, { interruption, removal });
+      await expect(increase(page, 'target_temp_low')).toBeDisabled();
+      await page.evaluate(() => window.reads[1]({ entity_id: fixture.config.entity, platform: 'generic_thermostat' }));
+      await expect(increase(page, 'target_temp_low')).toBeEnabled();
+      expect(await calls(page)).toEqual([]);
+      await increase(page, 'target_temp_low').click();
+      expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+        payload: { entity_id: 'climate.fixture_thermostat', target_temp_low: 19.5, target_temp_high: 24 } }]);
+    });
+  }
 }
 
 test('a failed lookup after editing a Lyric card cannot relax its target rules', async ({ page }) => {

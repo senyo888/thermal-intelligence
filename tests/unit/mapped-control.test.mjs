@@ -305,3 +305,18 @@ test('mapping snapshots retain inert future data without invoking nested getters
     Object.getOwnPropertyDescriptor(raw.mapped_controls.extra,'future').get);
   assert.equal(reads,0);
 });
+
+test('climate retirement preserves switch confirmation until the mapping changes', async () => {
+  const s = setup();
+  const result = s.request();
+  s.coordinator.cancel('Provider changed', { kind: 'climate' });
+  s.resolve();
+  s.observe(true, 1);
+  assert.equal((await result).phase, 'observed');
+  s.coordinator.cancel('Provider changed', { kind: 'climate' });
+  assert.equal(s.coordinator.presentationStatus.phase, 'observed');
+  s.p.generation++;
+  s.update();
+  assert.equal(s.coordinator.presentationStatus.phase, 'idle');
+  assert.equal(s.calls.length, 1);
+});

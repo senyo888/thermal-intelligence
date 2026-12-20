@@ -57,6 +57,40 @@ test('both explicit directions confirm the exact switch, then follow Honeywell m
   }
 });
 
+for (const timing of ['pending', 'observed']) {
+  test(`initial Lyric verification preserves ${timing} switch feedback with unchanged mapping`, async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.behavior = 'pending';
+      fixture.hass.entities = {};
+      fixture.registry[id].platform = 'lyric';
+      fixture.hass.connection.socket = {};
+      // Hold the card's initial climate lookup. The mapped pair verifies independently.
+      const read = fixture.hass.callWS;
+      fixture.hass.callWS = message => {
+        if (message.entity_id !== id || window.finishClimate) return read(message);
+        return new Promise(resolve => { window.finishClimate = () => resolve(read(message)); });
+      };
+      fixture.configure({ ...fixture.config, adapter: 'standard' });
+      fixture.refresh();
+    });
+    await button(page).click();
+    await submit(page).click();
+    const message = dialog(page).locator('[data-mapped-message]');
+    const finishClimate = () => page.evaluate(() => window.finishClimate());
+    if (timing === 'pending') await finishClimate();
+    await page.evaluate(() => { fixture.pending[0].resolve(); fixture.applySwitch(true); });
+    await expect(message).toContainText('Requested switch state reported');
+    if (timing === 'observed') {
+      await finishClimate();
+      await expect.poll(() => page.evaluate(() => fixture.cards[0].model().provider.evidence)).toContain('lyric');
+      await expect(message).toContainText('Requested switch state reported');
+    }
+    expect(await calls(page)).toEqual([{ domain: 'switch', service: 'turn_on', payload: { entity_id: 'switch.fixture_aux' } }]);
+  });
+}
+
 test('Cancel, Escape, editor saves, render and passive reconnect produce no switch or climate writes', async({page}) => {
   await setup(page);
   for(const method of ['cancel','escape']){

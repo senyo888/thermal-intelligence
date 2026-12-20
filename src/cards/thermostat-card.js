@@ -31,8 +31,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._animationOffset = Date.now() % 4000;
     this.config = normalizeConfig({}); this._preview = false; this._editMode = false;
     this._identity = null; this._identityToken = 0; this._knownVT = new Set(); this._vtByConnection = new WeakMap(); this._configRevision = 0;
-    // A known Lyric or disputed entity requires registry proof even with an
-    // explicit adapter. A non-null candidate also requires a matching WS read.
+    // Every entry requires an independent registry read. The platform can be
+    // unknown after reconnect, or provisional while the first read is pending.
     this._requiredIdentities = new Map();
     this._open = false; this._activeTarget = 'temperature'; this._registryStatus = 'idle';
     this._coordinator = new CommandCoordinator({ onChange: status => {
@@ -62,7 +62,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const current = this._hass?.entities?.[entity];
     if (this._registryStatus === 'verified' && lyricPlatformConflict(this._identity, current)) {
       this._invalidateIdentity(current.platform);
-    } else if (this._registryStatus === 'loading' && !this._requiredIdentities.get(entity)) {
+    } else if (this._registryStatus === 'loading' && !this._requiredIdentities.has(entity)) {
       const row = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim()
         ? current : this._lookupRow;
       if (row) this._invalidateIdentity(row.platform, { provisional: true });
@@ -155,7 +155,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if (this._sameSession(this._identityContext, next)) return;
     this._featureLookup=null;
     // Carry the need for proof across reconnects, never the old session's platform.
-    for (const entity of this._requiredIdentities.keys()) this._requiredIdentities.set(entity, null);
+    for (const entity of this._requiredIdentities.keys()) this._requiredIdentities.set(entity, { platform: null });
     this._identityContext = next; this._identityToken++; this._registryKey = null; this._identity = null; this._registryStatus = 'idle';
     if (next.connection && typeof next.connection === 'object') {
       if (!this._vtByConnection.has(next.connection)) this._vtByConnection.set(next.connection, new Set());
@@ -190,26 +190,32 @@ export class ThermalIntelligenceCard extends HTMLElement {
     }
     // A conflicting row cannot confirm itself. Require an independent read in
     // this session, even if the row disappears or the adapter is explicit.
-    if (this._requiredIdentities.has(entity)) {
+    const needsRead = this._requiredIdentities.has(entity);
+    if (needsRead) {
       this._identity = IDENTITY_REQUIRED;
       const pending = this._requiredIdentities.get(entity);
-      if (pending && validCache && pending.platform !== cached.platform) this._invalidateIdentity(cached.platform);
+      // The first standard row seen during a read is tentative. Reconcile it
+      // with the reply below, even if it disappears in the meantime.
+      const tentative = pending.platform === null && this._registryStatus === 'loading' && !cachedVT;
+      if (validCache && !tentative && pending.platform !== cached.platform) {
+        this._invalidateIdentity(cached.platform);
+      }
     } else if (this._knownVT.has(entity)) this._identity = { entity_id: entity, platform: 'versatile_thermostat' };
     if (hass.connected !== true) { this._registryStatus = 'unavailable'; return; }
     const expected = this._requiredIdentities.get(entity);
     if (this._registryStatus === 'loading') {
       // A display row cannot waive VT checks while the registry read is
       // pending. Keep restrictive evidence even if the row later disappears.
-      if (!expected && cachedVT) {
+      if (!needsRead && cachedVT) {
         this._identityToken++;
         this._acceptIdentity(cached);
-      } else if (!expected && validCache && !this._knownVT.has(entity)) {
+      } else if (validCache && (!needsRead || expected.platform === null) && !this._knownVT.has(entity)) {
         if (lyricPlatformConflict(this._lookupRow, cached)) this._invalidateIdentity(cached.platform);
         else this._lookupRow = { entity_id: entity, platform: cached.platform };
       }
       return;
     }
-    if (validCache && !expected && (cachedVT || !this._knownVT.has(entity))) {
+    if (validCache && !needsRead && (cachedVT || !this._knownVT.has(entity))) {
       this._acceptIdentity(cached); return;
     }
     if (typeof hass.callWS !== 'function') { this._registryStatus = 'unavailable'; return; }
@@ -245,10 +251,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
         // agree with the fresh registry response for this exact entity.
         const disagrees = current && (current.entity_id !== entity
           || (Object.hasOwn(current, 'platform') && current.platform !== entry.platform));
-        // An interrupted initial read left only a provisional display row.
-        // A fresh VT response can replace it, never an actual conflict.
-        const verifiedVT = expected.provisional && entry.platform === 'versatile_thermostat';
-        if (disagrees || (!verifiedVT && expected.platform !== null && entry.platform !== expected.platform)) {
+        // A missing provisional row cannot veto an independent replacement
+        // read. Keep confirmed conflicts and VT restrictions until matched.
+        const pinned = !expected.provisional || expected.platform === 'versatile_thermostat';
+        if (disagrees || (pinned && expected.platform !== null && entry.platform !== expected.platform)) {
           throw new Error('Registry identity changed during lookup');
         }
       }
@@ -257,13 +263,13 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (token !== this._identityToken || !this._sameSession(session, this._session())) return;
       const current = this._hass.entities?.[entity];
       const valid = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim();
-      if (!this._requiredIdentities.get(entity) && lyricPlatformConflict(this._lookupRow, current)) {
+      if (!this._requiredIdentities.has(entity) && lyricPlatformConflict(this._lookupRow, current)) {
         this._invalidateIdentity(current.platform);
       }
-      if (valid && !this._requiredIdentities.get(entity) && (currentVT() || !this._knownVT.has(entity))) {
+      if (valid && !this._requiredIdentities.has(entity) && (currentVT() || !this._knownVT.has(entity))) {
         this._acceptIdentity(current);
       } else {
-        if (this._lookupRow && !this._requiredIdentities.get(entity)) this._invalidateIdentity(null, { provisional: true });
+        if (this._lookupRow && !this._requiredIdentities.has(entity)) this._invalidateIdentity(null, { provisional: true });
         this._registryStatus = 'unavailable';
         this._registryRetryAt = Date.now() + 1000 * 2 ** (this._registryAttempts - 1);
       }
@@ -272,9 +278,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _acceptIdentity(entry) {
     if (this._identity?.platform !== entry.platform && ['versatile_thermostat', 'lyric'].includes(entry.platform)) {
-      this._coordinator.cancel('Thermostat provider changed. The previous outcome is uncertain.');
+      this._coordinator.cancel('Thermostat provider changed. The previous outcome is uncertain.', { kind: 'climate' });
     }
-    if (entry.platform === 'lyric') this._requiredIdentities.set(entry.entity_id, null);
+    if (entry.platform === 'lyric') this._requiredIdentities.set(entry.entity_id, { platform: null });
     else this._requiredIdentities.delete(entry.entity_id);
     this._identity = { entity_id: entry.entity_id, platform: entry.platform, device_id:entry.device_id };
     if (entry.platform === 'versatile_thermostat') this._knownVT.add(entry.entity_id);
@@ -537,7 +543,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const mapped = kind === 'mapped' ? this._mappedCapability() : null;
     if (kind === 'mapped' && (!mapped.allowed || this._coordinator.busy)) return;
     if (kind === 'lock' && (!capability.allowed || this._coordinator.busy)) return;
-    const returnFocus=this._dialogReturnFocus||this.shadowRoot.activeElement?.getAttribute('data-focus');
+    // Pointer activation in WebKit may leave focus on another control.
+    const returnFocus = kind === 'mapped' ? 'mapped-control'
+      : this._dialogReturnFocus || this.shadowRoot.activeElement?.getAttribute('data-focus');
     this._closeDialog(); this._cancelDraft(); this._dialogSpec = {kind,rowKey};
     const draft = snapshotDialogConfig(draftOverride||this.config);
     this._displayDraft = draft.config; this._displayExportComplete = draft.complete; this._dialogReturnFocus=returnFocus;
