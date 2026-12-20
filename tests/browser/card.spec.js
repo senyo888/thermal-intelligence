@@ -505,6 +505,60 @@ test('a VT row received during a lookup retains readiness restrictions after a l
   expect(await calls(page)).toEqual([]);
 });
 
+test('a partial Lyric row needs a fresh matching read and cannot contradict it by omission', async ({ page }) => {
+  await page.clock.install();
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+    fixture.registryFailure = true;
+    fixture.refresh();
+  });
+  await expect(increase(page)).toBeDisabled();
+  await page.clock.runFor(1000);
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities = { [id]: { entity_id: id } };
+    fixture.registryFailure = false;
+    fixture.refresh(); // The lookup still returns the old generic platform.
+  });
+  await expect(increase(page)).toBeDisabled();
+  await page.clock.runFor(2000);
+  await page.evaluate(() => {
+    fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'lyric' });
+    fixture.refresh();
+  });
+  await expect(increase(page)).toBeEnabled();
+  expect(await page.evaluate(() => fixture.cards[0].model().provider.evidence)).toContain('lyric');
+  expect(await calls(page)).toEqual([]);
+});
+
+test('Lyric verification stops after three failed reads and gets a fresh budget on reconnect', async ({ page }) => {
+  await page.clock.install();
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.registryCalls = [];
+    fixture.registryFailure = true;
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+    fixture.refresh();
+  });
+  const reads = () => page.evaluate(() => fixture.registryCalls.filter(m => m.type === 'config/entity_registry/get').length);
+  for (const delay of [1000, 2000, 10000]) {
+    await page.clock.runFor(delay);
+    await page.evaluate(() => fixture.refresh());
+  }
+  expect(await reads()).toBe(3);
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => {
+    fixture.hass.entities = {};
+    fixture.hass.connection.socket = {};
+    fixture.registryFailure = false;
+    fixture.refresh();
+  });
+  await expect(increase(page)).toBeEnabled();
+  expect(await reads()).toBe(4);
+  expect(await calls(page)).toEqual([]);
+});
+
 test('Lyric changeover cancels an unfinished target, then editable Auto sends both endpoints once', async ({ page }) => {
   await lyricState(page, 'heat', 20);
   await page.evaluate(() => fixture.configure(fixture.config));

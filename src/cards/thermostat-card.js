@@ -182,8 +182,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
     }
     if (this._registryStatus === 'loading') return;
     if (typeof hass.callWS !== 'function') { this._registryStatus = 'unavailable'; return; }
-    // Only later hass updates trigger retries. A valid cache may recover even
-    // after the three-attempt budget; never poll or replay a thermostat command.
+    // Only later hass updates trigger retries. After three attempts a conflict
+    // needs a new context. Ordinary lookups can still recover from the cache.
     if (this._registryAttempts >= 3 || Date.now() < this._registryRetryAt) return;
     this._registryAttempts++;
     const session = this._session();
@@ -197,9 +197,14 @@ export class ThermalIntelligenceCard extends HTMLElement {
         this._invalidateIdentity(current.platform);
         throw new Error('Conflicting registry response');
       }
-      if (expected && (entry.platform !== expected.platform || expected !== this._requiredIdentities.get(entity)
-          || (current && (current.entity_id !== entity || current.platform !== expected.platform)))) {
-        throw new Error('Registry identity changed during lookup');
+      if (expected) {
+        // A frontend row can omit the platform. A supplied platform must
+        // agree with the fresh registry response for this exact entity.
+        const disagrees = current && (current.entity_id !== entity
+          || (Object.hasOwn(current, 'platform') && current.platform !== entry.platform));
+        if (disagrees || entry.platform !== expected.platform || expected !== this._requiredIdentities.get(entity)) {
+          throw new Error('Registry identity changed during lookup');
+        }
       }
       this._acceptIdentity(entry);
     } catch {
