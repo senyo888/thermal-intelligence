@@ -115,7 +115,11 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _mappedCapability(model = this.model()) {
     const proof = this._mappedRegistry.sync(this._hass, this.config, this.isConnected);
-    return mappedCapability({ config:this.config, hass:this._hass, proof, model, preview:this._isPreview(), attached:this.isConnected, knownVT:this._knownVT.has(this.config.entity) });
+    const checkingTargets = this._registryStatus === 'loading' && !!this._lyricTargetCheck
+      && this._lyricTargetCheck === this._requiredIdentities.get(this.config.entity)
+      && this._lookupPartialKey === partialRegistryKey(this._hass, this.config.entity);
+    return mappedCapability({ config:this.config, hass:this._hass, proof, model, checkingTargets,
+      preview:this._isPreview(), attached:this.isConnected, knownVT:this._knownVT.has(this.config.entity) });
   }
   _lockCapability() {
     return lockCapability({ hass:this._hass, entity:this.config.entity, identity:this._identity, registryStatus:this._registryStatus, preview:this._isPreview(), attached:this.isConnected });
@@ -179,6 +183,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const cached = hass.entities?.[entity];
     const validCache = cached?.entity_id === entity && typeof cached.platform === 'string' && cached.platform.trim();
     const cachedVT = validCache && cached.platform === 'versatile_thermostat';
+    let checkingTargets = false;
     if (this._registryStatus === 'verified') {
       if (cachedVT && this._identity.platform !== 'versatile_thermostat' && this._identity.platform !== 'lyric') {
         this._acceptIdentity(cached);
@@ -190,6 +195,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
         const partial = partialRegistryKey(hass, entity);
         if (!partial) this._identity.partialKey = null;
         if (!partial || partial === this._identity.partialKey) return;
+        // The mapped registry independently retires a changed anchor or switch.
+        checkingTargets = this._identity.partialKey !== null;
       }
       this._registryStatus = 'unavailable';
       this._invalidateIdentity(conflict ? cached.platform : null);
@@ -245,6 +252,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     };
     this._lookupRow = null;
     this._lookupPartialKey = partial;
+    this._lyricTargetCheck = checkingTargets ? expected : null;
     this._lookupIds = registryIds(cached);
     const token = ++this._identityToken; this._registryStatus = 'loading';
     try {
@@ -282,6 +290,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
         if (disagrees || (pinned && expected.platform !== null && entry.platform !== expected.platform)) {
           throw new Error('Registry identity changed during lookup');
         }
+      }
+      if (checkingTargets && entry.platform !== 'lyric') {
+        this._coordinator.cancel('Thermostat provider changed. Check the current switch state.', { kind: 'mapped' });
       }
       this._acceptIdentity(entry.platform === 'versatile_thermostat' ? entry : currentVT() ?? entry);
     } catch {
@@ -686,7 +697,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const intent = this._mappedIntent;
     if (!intent || intent.invalid) return;
     const reason = intent.submitted
-      ? (!capability.allowed || intent.identityKey !== capability.identityKey || !this._sameSession(intent.session, this._session()) ? 'Switch control is no longer available. Check its current state.' : '')
+      ? ((!capability.allowed && !capability.observationOnly) || intent.identityKey !== capability.identityKey || !this._sameSession(intent.session, this._session()) ? 'Switch control is no longer available. Check its current state.' : '')
       : this._mappedIntentReason(intent, capability);
     if (reason) { intent.invalid = true; intent.message = reason; }
   }

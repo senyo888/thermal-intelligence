@@ -59,14 +59,15 @@ function context({ hass, entity, preview, contextKey, model }) {
   };
 }
 
-function usable(value, kind = 'climate') {
-  return value.connected && !value.preview && (kind === 'lock' ? value.lockReady && value.admin : kind === 'mapped' ? value.mapped?.allowed === true : value.ready)
+function usable(value, kind = 'climate', observing = false) {
+  const mapped = value.mapped?.allowed === true || (observing && value.mapped?.observationOnly === true);
+  return value.connected && !value.preview && (kind === 'lock' ? value.lockReady && value.admin : kind === 'mapped' ? mapped : value.ready)
     && typeof value.user === "string" && value.user.length > 0
     && value.connection !== null && typeof value.connection === "object";
 }
 
-function sameContext(a, b, kind = 'climate') {
-  return usable(a, kind) && usable(b, kind)
+function sameContext(a, b, kind = 'climate', observing = false) {
+  return usable(a, kind) && usable(b, kind, observing)
     && a.entity === b.entity && a.user === b.user
     && a.connection === b.connection && a.socket === b.socket
     && a.contextKey === b.contextKey
@@ -203,7 +204,7 @@ export class CommandCoordinator {
   }
 
   _contextStillMatches(job) {
-    const same = this._context && sameContext(job.context, this._context, job.kind)
+    const same = this._context && sameContext(job.context, this._context, job.kind, job.dispatched)
       && sameContext(job.context, context({
         hass: job.context.hass,
         entity: job.context.entity,
@@ -259,7 +260,7 @@ export class CommandCoordinator {
     this._context = context({ hass, entity, preview, contextKey, model });
     if (this._job && !this._contextStillMatches(this._job)) {
       this._retire(this._job, "Control context changed; the outcome is uncertain.");
-    } else if (previousEntity !== entity || (this._observedPresentation && !sameContext(this._observedPresentation.context, this._context, this._observedPresentation.kind))) {
+    } else if (previousEntity !== entity || (this._observedPresentation && !sameContext(this._observedPresentation.context, this._context, this._observedPresentation.kind, true))) {
       this._retirePresentation();
     }
     return this.status;

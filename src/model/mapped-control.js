@@ -46,7 +46,7 @@ export function switchTimestamp(state) {
 }
 
 /** This is UI eligibility, not backend permission or physical-device evidence. */
-export function mappedCapability({ config, hass, proof, model, preview, attached, knownVT = false } = {}) {
+export function mappedCapability({ config, hass, proof, model, preview, attached, knownVT = false, checkingTargets = false } = {}) {
   const mapping = mappedControl(config);
   const entity = mapping.item?.entity;
   const state = ownValue(hass?.states, entity);
@@ -55,8 +55,8 @@ export function mappedCapability({ config, hass, proof, model, preview, attached
     : value === undefined ? 'unavailable' : value === 'unknown' ? 'unknown' : 'invalid';
   const services = hass?.services?.switch;
   const serviceReady = typeof hass?.callService === 'function' && Object.hasOwn(services ?? {}, 'turn_on') && Object.hasOwn(services ?? {}, 'turn_off');
-  const result = (allowed, reason = '') => Object.freeze({
-    ...mapping, entity, reported, allowed, reason,
+  const result = (allowed, reason = '', observationOnly = false) => Object.freeze({
+    ...mapping, entity, reported, allowed, observationOnly, reason,
     // The identity key deliberately excludes state, timestamp and climate mode.
     // Expected post-dispatch changes must not retire their own request.
     identityKey: JSON.stringify([config.entity, entity, proof?.generation, proof?.anchor, proof?.target]),
@@ -70,8 +70,14 @@ export function mappedCapability({ config, hass, proof, model, preview, attached
   if (proof?.status !== 'verified' || proof.anchor?.entity_id !== config.entity || proof.target?.entity_id !== entity) return result(false, 'Checking registered thermostat and switch identities, or registry unavailable.');
   if (proof.anchor.platform === 'versatile_thermostat') return result(false, 'Optional switch controls are not supported for VT in this version.');
   if (['group', 'template'].includes(proof.target.platform)) return result(false, 'Group and template switches are not supported.');
-  if (ownValue(hass?.states?.[config.entity], 'entity_id') !== config.entity || model?.available !== true || model?.ready !== true) return result(false, 'The thermostat is unavailable or not ready.');
+  if (ownValue(hass?.states?.[config.entity], 'entity_id') !== config.entity || model?.available !== true) return result(false, 'The thermostat is unavailable or not ready.');
   if (ownValue(state, 'entity_id') !== entity || !['on', 'off'].includes(reported)) return result(false, 'The switch state is unknown, unavailable or invalid.');
   if (!serviceReady) return result(false, 'Switch On and Off services are unavailable.');
+  if (model.ready !== true) {
+    // An unchanged, independently verified switch may still report the
+    // outcome of a dispatched request. It cannot accept a new request.
+    const observe = checkingTargets === true && proof.anchor.platform === 'lyric';
+    return result(false, 'The thermostat is unavailable or not ready.', observe);
+  }
   return result(true);
 }

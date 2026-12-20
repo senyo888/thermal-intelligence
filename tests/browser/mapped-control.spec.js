@@ -91,6 +91,61 @@ for (const timing of ['pending', 'observed']) {
   });
 }
 
+for (const stage of ['pending', 'accepted', 'observed', 'unsubmitted', 'VT', 'unavailable']) {
+  test(`Lyric target verification respects ${stage} switch evidence`, async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.behavior = 'pending';
+      fixture.registry[id].platform = 'lyric';
+      fixture.hass.entities[id] = { entity_id: id };
+      fixture.hass.connection.socket = {};
+      fixture.refresh();
+    });
+    await button(page).click();
+    const message = dialog(page).locator('[data-mapped-message]');
+    if (stage !== 'unsubmitted') await submit(page).click();
+    if (stage === 'observed' || stage === 'accepted') {
+      await page.evaluate(() => fixture.pending[0].resolve());
+      if (stage === 'observed') {
+        await page.evaluate(() => fixture.applySwitch(true));
+        await expect(message).toContainText('Requested switch state reported');
+      }
+    }
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.hass.callWS = () => new Promise(resolve => { window.finishRead = resolve; });
+      fixture.hass.states[id].attributes.supported_features = 2;
+      fixture.refresh();
+    });
+    await expect(button(page)).toBeDisabled();
+    await expect(submit(page)).toBeDisabled();
+    if (stage === 'unavailable') await page.evaluate(() => {
+      fixture.hass.states[fixture.config.entity].state = 'unavailable';
+      fixture.refresh();
+    });
+    if (stage === 'accepted') await page.evaluate(() => fixture.applySwitch(true));
+    await page.evaluate(stage => {
+      window.finishRead({ ...fixture.registry[fixture.config.entity], platform: stage === 'VT' ? 'versatile_thermostat' : 'lyric' });
+    }, stage);
+    if (stage === 'unsubmitted') {
+      await expect(submit(page)).toBeDisabled();
+      await page.evaluate(() => fixture.cards[0]._submitMapped());
+      expect(await calls(page)).toEqual([]);
+      return;
+    }
+    if (stage === 'pending') await page.evaluate(() => { fixture.pending[0].resolve(); fixture.applySwitch(true); });
+    if (stage === 'VT' || stage === 'unavailable') {
+      await expect.poll(() => page.evaluate(() => fixture.cards[0]._coordinator.status.phase)).toBe('uncertain');
+      await expect(button(page)).toBeDisabled();
+    } else {
+      await expect(message).toContainText('Requested switch state reported');
+      await expect.poll(() => page.evaluate(() => fixture.cards[0].model().ready)).toBe(true);
+    }
+    expect(await calls(page)).toEqual([{ domain: 'switch', service: 'turn_on', payload: { entity_id: 'switch.fixture_aux' } }]);
+  });
+}
+
 test('Cancel, Escape, editor saves, render and passive reconnect produce no switch or climate writes', async({page}) => {
   await setup(page);
   for(const method of ['cancel','escape']){

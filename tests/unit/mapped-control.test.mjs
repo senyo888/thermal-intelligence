@@ -320,3 +320,27 @@ test('climate retirement preserves switch confirmation until the mapping changes
   assert.equal(s.coordinator.presentationStatus.phase, 'idle');
   assert.equal(s.calls.length, 1);
 });
+
+test('a switch observation during target verification cannot authorise a new dispatch', async () => {
+  const s = setup();
+  const pause = () => s.coordinator.updateContext({
+    hass: s.hass, entity: anchor, preview: false, contextKey: 1,
+    model: { ready: false, mapped: { ...s.cap(), allowed: false, observationOnly: true } },
+  });
+  const result = s.request();
+  pause();
+  s.resolve();
+  s.observe(true, 1);
+  assert.equal((await result).phase, 'observed');
+  assert.equal((await s.request({ on: false })).phase, 'failed');
+  assert.equal(s.calls.length, 1);
+
+  const before = setup();
+  const attempt = before.request({ validate: () => {
+    before.coordinator.updateContext({ hass: before.hass, entity: anchor, preview: false, contextKey: 1,
+      model: { ready: false, mapped: { ...before.cap(), allowed: false, observationOnly: true } } });
+    return { allowed: true };
+  } });
+  assert.equal((await attempt).phase, 'failed');
+  assert.equal(before.calls.length, 0);
+});
