@@ -311,6 +311,7 @@ test('Lyric retains its read-only explanation without valve data and rechecks a 
   await expect(increase(page)).toBeDisabled();
   await page.evaluate(() => {
     fixture.hass.connection = { connected: true, socket: {} };
+    fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'generic_thermostat' });
     fixture.hass.states[fixture.config.entity].attributes.temperature = 21;
     fixture.refresh();
   });
@@ -324,8 +325,10 @@ for (const [initial, replacement] of [['lyric', 'generic_thermostat'], ['generic
       await page.clock.install();
       await page.evaluate(({ initial, adapter }) => {
         const id = fixture.config.entity;
-        fixture.hass.entities = { [id]: { entity_id: id, platform: initial } };
         fixture.configure({ ...fixture.config, adapter });
+        fixture.hass.connection.socket = {};
+        fixture.hass.entities = { [id]: { entity_id: id, platform: initial } };
+        fixture.refresh();
         fixture.registryFailure = true;
       }, { initial, adapter });
       await expect(increase(page)).toBeEnabled();
@@ -445,8 +448,43 @@ test('a second Lyric platform change retires an in-flight check without replayin
   expect(await calls(page)).toHaveLength(1);
 });
 
+for (const change of ['removed', 'replaced in place']) {
+  test(`an initial read failure cannot verify a generic row that was ${change}`, async ({ page }) => {
+    await page.clock.install();
+    await page.evaluate(change => {
+      const id = fixture.config.entity;
+      fixture.hass.callWS = () => new Promise((_, reject) => { window.failRead = reject; });
+      fixture.hass.connection.socket = {};
+      fixture.refresh();
+      fixture.hass.entities = { [id]: { entity_id: id, platform: 'generic_thermostat' } };
+      fixture.refresh();
+      if (change === 'removed') {
+        fixture.hass.entities = {};
+        fixture.refresh();
+      } else fixture.hass.entities[id].platform = 'lyric';
+      window.failRead(new Error('Unavailable'));
+    }, change);
+    await page.evaluate(() => {
+      fixture.hass.entities = {};
+      fixture.refresh();
+      return fixture.cards[0]._temperature(22);
+    });
+    expect(await calls(page)).toEqual([]);
+    await expect(increase(page)).toBeDisabled();
+    await page.clock.runFor(1000);
+    await page.evaluate(() => {
+      fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'lyric' });
+      fixture.refresh();
+    });
+    await expect(increase(page)).toBeEnabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().provider.evidence)).toContain('lyric');
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
 for (const scenario of ['failed', 'late', 'reconnect']) {
   test(`Lyric evidence arriving during a ${scenario} lookup prevents generic range commands`, async ({ page }) => {
+    await page.clock.install();
     await page.evaluate(scenario => {
       const id = fixture.config.entity;
       if (scenario === 'reconnect') {
@@ -472,8 +510,23 @@ for (const scenario of ['failed', 'late', 'reconnect']) {
     }, scenario);
     await page.evaluate(() => fixture.cards[0]._temperature(20, 'target_temp_low'));
     expect(await calls(page)).toEqual([]);
-    await expect(increase(page, 'target_temp_low')).toHaveCount(0);
-    expect(await page.evaluate(() => fixture.cards[0].model().provider.evidence)).toContain('lyric');
+    if (scenario === 'failed') {
+      await expect(increase(page, 'target_temp_low')).toHaveCount(0);
+      expect(await page.evaluate(() => fixture.cards[0].model().provider.evidence)).toContain('lyric');
+      return;
+    }
+    await expect(increase(page, 'target_temp_low')).toBeDisabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().ready)).toBe(false);
+    await page.clock.runFor(1000);
+    await page.evaluate(() => {
+      fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'generic_thermostat' });
+      fixture.refresh();
+    });
+    await expect(increase(page, 'target_temp_low')).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+    await increase(page, 'target_temp_low').click();
+    expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+      payload: { entity_id: 'climate.fixture_thermostat', target_temp_low: 19.5, target_temp_high: 24 } }]);
   });
 }
 

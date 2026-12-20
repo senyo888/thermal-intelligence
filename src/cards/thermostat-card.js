@@ -59,8 +59,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // An edit or reattachment must not turn provisional display data into
     // verified proof just because the previous request was cancelled.
     const entity = this.config.entity;
-    if (this._registryStatus === 'loading' && !this._requiredIdentities.get(entity)) {
-      const current = this._hass?.entities?.[entity];
+    const current = this._hass?.entities?.[entity];
+    if (this._registryStatus === 'verified' && lyricPlatformConflict(this._identity, current)) {
+      this._invalidateIdentity(current.platform);
+    } else if (this._registryStatus === 'loading' && !this._requiredIdentities.get(entity)) {
       const row = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim()
         ? current : this._lookupRow;
       if (row) this._invalidateIdentity(row.platform, { provisional: true });
@@ -203,7 +205,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
         this._acceptIdentity(cached);
       } else if (!expected && validCache && !this._knownVT.has(entity)) {
         if (lyricPlatformConflict(this._lookupRow, cached)) this._invalidateIdentity(cached.platform);
-        else this._lookupRow = { entity_id: entity, platform: cached.platform, device_id: cached.device_id };
+        else this._lookupRow = { entity_id: entity, platform: cached.platform };
       }
       return;
     }
@@ -228,9 +230,15 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (entry?.entity_id !== entity || typeof entry.platform !== 'string' || !entry.platform.trim()) throw new Error('Invalid identity');
       const current = this._hass.entities?.[entity];
       if (expected !== this._requiredIdentities.get(entity)) throw new Error('Registry candidate changed');
-      if (lyricPlatformConflict(entry, current)) {
+      if (lyricPlatformConflict(entry, current) || lyricPlatformConflict(this._lookupRow, current)) {
         this._invalidateIdentity(current.platform);
         throw new Error('Conflicting registry response');
+      }
+      // A transient row is evidence of a possible change, never proof.
+      // A disputed first read needs a new independent response.
+      if (lyricPlatformConflict(entry, this._lookupRow)) {
+        this._invalidateIdentity(null, { provisional: true });
+        throw new Error('Registry evidence changed during lookup');
       }
       if (expected) {
         // A frontend row can omit the platform. A supplied platform must
@@ -240,20 +248,22 @@ export class ThermalIntelligenceCard extends HTMLElement {
         // An interrupted initial read left only a provisional display row.
         // A fresh VT response can replace it, never an actual conflict.
         const verifiedVT = expected.provisional && entry.platform === 'versatile_thermostat';
-        if (disagrees || (!verifiedVT && entry.platform !== expected.platform)) {
+        if (disagrees || (!verifiedVT && expected.platform !== null && entry.platform !== expected.platform)) {
           throw new Error('Registry identity changed during lookup');
         }
       }
-      // VT evidence has priority over either standard platform. A Lyric row
-      // seen during the read cannot be downgraded by a late generic result.
-      const preferred = this._lookupRow?.platform === 'lyric' ? this._lookupRow : entry;
-      this._acceptIdentity(entry.platform === 'versatile_thermostat' ? entry : currentVT() ?? preferred);
+      this._acceptIdentity(entry.platform === 'versatile_thermostat' ? entry : currentVT() ?? entry);
     } catch {
       if (token !== this._identityToken || !this._sameSession(session, this._session())) return;
-      const fallback = currentVT() ?? this._lookupRow;
-      if (fallback && !this._requiredIdentities.get(entity)) {
-        this._acceptIdentity(fallback);
+      const current = this._hass.entities?.[entity];
+      const valid = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim();
+      if (!this._requiredIdentities.get(entity) && lyricPlatformConflict(this._lookupRow, current)) {
+        this._invalidateIdentity(current.platform);
+      }
+      if (valid && !this._requiredIdentities.get(entity) && (currentVT() || !this._knownVT.has(entity))) {
+        this._acceptIdentity(current);
       } else {
+        if (this._lookupRow && !this._requiredIdentities.get(entity)) this._invalidateIdentity(null, { provisional: true });
         this._registryStatus = 'unavailable';
         this._registryRetryAt = Date.now() + 1000 * 2 ** (this._registryAttempts - 1);
       }
