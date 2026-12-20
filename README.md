@@ -2,7 +2,7 @@
 
 # Thermal Intelligence
 
-**Temperature, control and context in one Home Assistant card.**
+**A Home Assistant thermostat card for room temperature, target and reported activity.**
 
 [![Latest published release](https://img.shields.io/github/v/release/senyo888/thermal-intelligence?label=Release&color=725691)](https://github.com/senyo888/thermal-intelligence/releases/latest) [![Latest published package manifest version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fgithub.com%2Fsenyo888%2Fthermal-intelligence%2Freleases%2Flatest%2Fdownload%2Fmanifest.json&query=%24.version&label=Manifest&color=536b87)](https://github.com/senyo888/thermal-intelligence/releases/latest/download/manifest.json) [![Visit the Thermal Intelligence project site](https://img.shields.io/badge/Project%20site-377980)](https://senyo888.github.io/thermal-intelligence/) [![Marketplace Dashboard card](https://img.shields.io/badge/Marketplace-Dashboard-41BDF5?logo=homeassistant&logoColor=white)](docs/marketplace.md) [![Software licence GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue)](LICENSE)
 [![Star Thermal Intelligence on GitHub](https://img.shields.io/github/stars/senyo888/thermal-intelligence?style=flat&label=Star%20TI&color=2e724e&logo=github&logoColor=white)](https://github.com/senyo888/thermal-intelligence) [![Share feedback on GitHub](https://img.shields.io/badge/Feedback-396b92)](https://github.com/senyo888/thermal-intelligence/issues/new/choose) [![Sponsor Senyo on GitHub](https://img.shields.io/badge/Sponsor-934e78?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/senyo888)
@@ -13,7 +13,7 @@
 
 **New in v1.0.2:** [Versatile Thermostat v12 Follow support and read-only status panels](docs/v1.0.2.md).
 
-Thermal Intelligence puts your thermostat’s current temperature, target and reported activity on one Home Assistant card. Add the readings that help you understand a room. A closed radiator valve and a rising room temperature, for example, can both be true. Tap the status chip for the reported activity, or open a top-row icon to inspect its source.
+Is the room still warming after the radiator valve closes? Thermal Intelligence can show the valve position and the room’s temperature trend side by side. Start with your existing climate entity, then add the sensors you use. Tap the status chip for the reported activity, or open a top-row icon to inspect its source.
 
 **Start with your room’s thermostat.** [Install the card through Marketplace](https://senyo888.github.io/thermal-intelligence/install/) and select [v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2). Choose **Thermal Intelligence Thermostat** in Home Assistant, then follow the [first-room guide](https://senyo888.github.io/thermal-intelligence/first-room/) to set up the dial.
 
@@ -24,7 +24,7 @@ Thermal Intelligence puts your thermostat’s current temperature, target and re
 3. Edit the card again to add one useful reading. **With VT**, open **Readings and icons**, choose **Find VT sources** and inspect a suggestion before selecting **Use this source**. **With a standard thermostat**, choose a sensor yourself, such as a room humidity sensor reporting `%`. Both paths support independent sensors.
 4. In **Readings and icons → Top row icon settings**, tick the reading, move it within its group, check the preview and **Save**. From the live card, **Controls & features → Top row icon settings** lets you try a layout. To keep that draft, copy its configuration into the same card’s code editor and save it there.
 
-Want the room’s rate of change, the source behind a preset, or the orange response arc? [Walk through each setting](docs/wiki/Configuration.md) or [go straight to the YAML fields and units](docs/card-configuration.md).
+[Try the valve and temperature trend example](docs/wiki/Configuration.md#add-valve-position-and-temperature-trend), [walk through each setting](docs/wiki/Configuration.md) or [go straight to the YAML fields and units](docs/card-configuration.md).
 
 <table>
   <tr><th>Heat requested · rising</th><th>Idle · near target</th></tr>
