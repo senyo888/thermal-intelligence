@@ -339,6 +339,86 @@ test('fan and both swing directions require their independent flags and option l
   assert.equal(m.choices.find((c) => c.key === 'fan_mode').enabled, false);
 });
 
+const lyric = { entity_id: entity, platform: 'lyric' };
+const changeover = {
+  supported_features: 3, temperature: null, target_temp_low: 19, target_temp_high: 24,
+  min_temp: 4.5, max_temp: 37, hvac_modes: ['off', 'heat', 'cool', 'heat_cool'],
+};
+
+test('Lyric auto changeover shows both endpoints without authorizing an edit in Heat or Cool', () => {
+  for (const mode of ['heat', 'cool']) {
+    const h = fixture(changeover);
+    h.states[entity].state = mode;
+    const m = buildModel(h, config, lyric);
+    assert.deepEqual(m.targets, { target_temp_low: 19, target_temp_high: 24 });
+    assert.equal(m.state, mode);
+    assert.equal(m.canSet, false);
+    assert.equal(m.choices.find(c => c.key === 'hvac_mode').enabled, true);
+    assert.throws(() => targetPayload(m, 'target_temp_low', 19.5), /read.only/i);
+    assert.throws(() => targetBoundary(m, 'target_temp_high', true));
+    assert.equal(m.arc.responding, false);
+  }
+});
+
+test('Lyric range display requires verified identity, a null single target and two valid endpoints', () => {
+  const h = fixture(changeover);
+  for (const entry of [null, identity, vtIdentity, { ...lyric, entity_id: 'climate.other' }]) {
+    const m = buildModel(h, { entity, adapter: 'standard' }, entry);
+    assert.equal(m.ranged, false);
+    assert.equal(m.canSet, false);
+  }
+  for (const invalid of [
+    { target_temp_low: null }, { target_temp_high: undefined }, { target_temp_low: 25 },
+    { target_temp_low: 4 }, { target_temp_high: 38 }, { target_temp_low: 'unknown' },
+    { min_temp: null }, { temperature: 'unavailable' }, { supported_features: 1 },
+  ]) {
+    const m = buildModel(fixture({ ...changeover, ...invalid }), config, lyric);
+    assert.equal(m.ranged, false);
+    assert.equal(m.canSet, false);
+  }
+  for (const mode of ['off', 'unknown', 'unavailable']) {
+    h.states[entity].state = mode;
+    const m = buildModel(h, config, lyric);
+    assert.equal(m.ranged, false);
+    assert.equal(m.canSet, false);
+  }
+});
+
+test('Lyric never substitutes a different payload shape for the reported mode', () => {
+  const h = fixture({ ...changeover, supported_features: 2 });
+  const state = h.states[entity];
+  assert.equal(buildModel(h, config, identity).canSet, true, 'ordinary range-only climate');
+  const conflict = buildModel({ ...h, entities: { [entity]: lyric } }, config, identity);
+  assert.equal(conflict.ready, false);
+  assert.equal(conflict.canSet, false);
+  for (const mode of ['heat', 'cool', 'off']) {
+    state.state = mode;
+    const m = buildModel(h, config, lyric);
+    assert.equal(m.canSet, false);
+    assert.throws(() => targetPayload(m, 'target_temp_low', 20));
+  }
+  state.state = 'heat_cool';
+  assert.equal(buildModel(h, config, lyric).canSet, true);
+  Object.assign(state.attributes, { supported_features: 1, temperature: 20 });
+  for (const mode of ['heat_cool', 'off']) {
+    state.state = mode;
+    assert.equal(buildModel(h, config, lyric).canSet, false);
+  }
+});
+
+test('Lyric retains ordinary single setpoints and editable Auto ranges', () => {
+  const h = fixture(changeover);
+  h.states[entity].state = 'heat_cool';
+  assert.deepEqual(targetPayload(buildModel(h, config, lyric), 'target_temp_high', 25),
+    { target_temp_low: 19, target_temp_high: 25 });
+  for (const mode of ['heat', 'cool']) {
+    h.states[entity].state = mode;
+    Object.assign(h.states[entity].attributes, { temperature: 21, target_temp_low: null, target_temp_high: null });
+    const m = buildModel(h, config, lyric);
+    assert.deepEqual(targetPayload(m, 'temperature', 21.5), { temperature: 21.5 });
+  }
+});
+
 test('ranges preserve the other endpoint and reject crossing, bad partners or unsupported keys', () => {
   const h = fixture({ supported_features: 3, target_temp_low: 18, target_temp_high: 24 }); h.states[entity].state = 'heat_cool';
   const m = buildModel(h, config, identity);

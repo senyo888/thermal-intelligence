@@ -4,7 +4,7 @@ import { readOwnPath } from '../model/telemetry.js';
 const own = (object, key) => object != null && Object.hasOwn(object, key);
 
 /** Identity is supplied only after a successful entity-registry lookup. */
-export function resolveProvider(config, identity) {
+export function resolveProvider(config, identity, currentEntry) {
   const unknown = (status, reason) => ({ kind: 'unknown', status, label: 'Provider unverified', evidence: 'No matching registry evidence', reason });
   if (!config.entity) return unknown('unconfigured', 'Select a climate entity.');
   if (identity !== null && identity !== undefined) {
@@ -12,6 +12,13 @@ export function resolveProvider(config, identity) {
       return unknown('invalid', 'Registry identity does not match the selected entity.');
     }
     const isVT = identity.platform === 'versatile_thermostat';
+    // A replacement entity can reuse the same ID within a session. Do not
+    // carry Lyric's target rules across conflicting platform observations.
+    if (!isVT && currentEntry?.entity_id === config.entity && currentEntry.platform
+        && currentEntry.platform !== identity.platform
+        && (identity.platform === 'lyric' || currentEntry.platform === 'lyric')) {
+      return unknown('invalid', 'Thermostat provider changed. Reopen the card to verify its controls.');
+    }
     if (!isVT && config.adapter === 'vtherm') return unknown('invalid', 'The selected VT adapter conflicts with the entity registry.');
     return {
       kind: isVT ? 'vtherm' : 'standard', status: 'verified',

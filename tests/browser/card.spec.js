@@ -245,6 +245,95 @@ test('VT motion popup exposes input failure and recovers without a command',asyn
   expect(await calls(page)).toEqual([]);
 });
 
+async function lyricState(page, mode, temperature = null) {
+  await page.evaluate(({ mode, temperature }) => {
+    const id = fixture.config.entity;
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
+    const state = fixture.hass.states[id];
+    state.state = mode;
+    Object.assign(state.attributes, {
+      supported_features: 3, hvac_modes: ['off', 'heat', 'cool', 'heat_cool'], temperature,
+      target_temp_low: temperature === null ? 19 : null, target_temp_high: temperature === null ? 24 : null,
+      min_temp: 4.5, max_temp: 37,
+    });
+    fixture.refresh();
+  }, { mode, temperature });
+}
+
+for (const [mode, width] of [['heat', 390], ['cool', 820], ['heat', 1440]]) {
+  test(`Lyric ${mode} shows a read-only changeover range at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await lyricState(page, mode);
+    await page.evaluate(() => fixture.configure(fixture.config));
+    await expect(card(page).locator('.condition')).toContainText(/read.only/i);
+    for (const [key, value] of [['target_temp_low', '19°C'], ['target_temp_high', '24°C']]) {
+      await expect(target(page, key)).toHaveText(value);
+      await expect(marker(page, key)).toBeDisabled();
+      await expect(increase(page, key)).toBeDisabled();
+      await expect(card(page).locator(`[data-adjust="${key}"][data-delta="-1"]`)).toBeDisabled();
+    }
+    const dialog = await overview(page);
+    await expect(dialog.locator('.health')).toContainText(/read.only/i);
+    await expect(dialog.locator('#section-provider')).toContainText(/read.only/i);
+    const temps = await openSection(dialog, 'temperatures');
+    await expect(temps).toContainText('19 °C');
+    await expect(temps).toContainText('24 °C');
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => {
+      fixture.hass.connected = false;
+      fixture.refresh();
+      fixture.hass.connected = true;
+      fixture.hass.connection = { connected: true, socket: {} };
+      fixture.refresh();
+    });
+    await expect(marker(page, 'target_temp_high')).toBeDisabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test('Lyric retains its read-only explanation without valve data and rechecks a changed provider', async ({ page }) => {
+  await lyricState(page, 'cool');
+  await page.evaluate(() => {
+    fixture.hass.states['sensor.fixture_valve'].state = 'unavailable';
+    fixture.configure(fixture.config);
+    fixture.refresh();
+  });
+  await expect(card(page)).toContainText('TRV unavailable');
+  await expect(card(page).locator('.condition')).toContainText(/read.only/i);
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'generic_thermostat' } };
+    fixture.refresh();
+  });
+  await expect(marker(page, 'target_temp_low')).toHaveCount(0);
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => {
+    fixture.hass.connection = { connected: true, socket: {} };
+    fixture.hass.states[fixture.config.entity].attributes.temperature = 21;
+    fixture.refresh();
+  });
+  await expect(increase(page)).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+test('Lyric changeover cancels an unfinished target, then editable Auto sends both endpoints once', async ({ page }) => {
+  await lyricState(page, 'heat', 20);
+  await page.evaluate(() => fixture.configure(fixture.config));
+  await marker(page).focus();
+  await page.keyboard.down('ArrowUp');
+  await expect(marker(page)).toHaveAttribute('aria-valuenow', '20.5');
+  await lyricState(page, 'heat');
+  await page.keyboard.up('ArrowUp');
+  await expect(marker(page, 'target_temp_low')).toBeDisabled();
+  await lyricState(page, 'heat_cool');
+  await expect(increase(page, 'target_temp_low')).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+  await increase(page, 'target_temp_low').click();
+  await expect(increase(page, 'target_temp_low')).toBeEnabled();
+  expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+    payload: { entity_id: 'climate.fixture_thermostat', target_temp_low: 19.5, target_temp_high: 24 } }]);
+});
+
 test('Fahrenheit and dual range preserve units and the other endpoint',async({page})=>{
   await reset(page,'fahrenheit');await increase(page).click();
   expect((await calls(page))[0].payload.temperature).toBe(71);

@@ -26,7 +26,7 @@ export function buildModel(hass, rawConfig, identity = null, { now = Date.now(),
   const attributes = state?.attributes ?? {};
   const connected = hass?.connected === true || (hass?.connected !== false && hass?.connection?.connected === true);
   const available = !!state && typeof state.state === 'string' && !['unknown', 'unavailable', ''].includes(state.state);
-  const provider = resolveProvider(config, identity);
+  const provider = resolveProvider(config, identity, hass?.entities?.[config.entity]);
   const readiness = providerReadiness(provider, attributes);
   const ready = connected && available && readiness.ready;
   const unitValue = hass?.config?.unit_system?.temperature;
@@ -39,15 +39,32 @@ export function buildModel(hass, rawConfig, identity = null, { now = Date.now(),
   const flags = number(attributes, 'supported_features');
   const supported = Number.isSafeInteger(flags) && flags >= 0 ? flags : 0;
   const has = (flag) => (supported & flag) === flag;
-  const ranged = has(FEATURES.TARGET_TEMPERATURE_RANGE) && (state?.state === 'heat_cool' || !has(FEATURES.TARGET_TEMPERATURE));
-  const keys = ranged ? ['target_temp_low', 'target_temp_high'] : has(FEATURES.TARGET_TEMPERATURE) ? ['temperature'] : [];
-  const targets = Object.fromEntries(keys.map((key) => [key, number(attributes, key)]));
   const boundsValid = min !== null && max !== null && min < max && Number.isFinite(max - min);
+  // Lyric can report both endpoints in Heat or Cool, but its service only
+  // consumes a pair in Auto. Never infer a writable setpoint from either end.
+  const lyric = provider.status === 'verified' && identity.platform === 'lyric';
+  const single = has(FEATURES.TARGET_TEMPERATURE);
+  const range = has(FEATURES.TARGET_TEMPERATURE_RANGE);
+  const singleMode = state?.state === 'heat' || state?.state === 'cool';
+  let readOnlyRange = false;
+  if (lyric && ready && singleMode && single && range && unit && boundsValid && attr(attributes, 'temperature') === null) {
+    const low = number(attributes, 'target_temp_low');
+    const high = number(attributes, 'target_temp_high');
+    readOnlyRange = low !== null && high !== null && min <= low && low <= high && high <= max;
+  }
+  const ranged = readOnlyRange || (range && (state?.state === 'heat_cool' || (!lyric && !single)));
+  const singleTarget = single && (!lyric || singleMode);
+  const keys = ranged ? ['target_temp_low', 'target_temp_high'] : singleTarget ? ['temperature'] : [];
+  const targets = Object.fromEntries(keys.map((key) => [key, number(attributes, key)]));
   const stepValid = step !== null && step > 0 && boundsValid && step <= max - min && Number.isSafeInteger(Math.floor((max - min) / step));
   const targetsValid = keys.length > 0 && keys.every((key) => targets[key] !== null && targets[key] >= min && targets[key] <= max)
     && (!ranged || targets.target_temp_low <= targets.target_temp_high);
   let reason = !config.entity ? 'Select a climate entity.' : !connected ? 'Home Assistant is disconnected.' : !available ? 'The climate entity is unavailable or unknown.' : !readiness.ready ? readiness.reason : '';
   const controlReason = reason;
+  if (readOnlyRange) {
+    provider.reason = 'Lyric reports both targets during automatic changeover. The range is read-only in Heat and Cool.';
+    reason = provider.reason;
+  }
   if (!reason) reason = !keys.length ? 'Temperature setting is unsupported.' : !unit ? 'Temperature unit is unknown.' : !boundsValid ? 'Temperature limits are invalid or unavailable.' : !stepValid ? 'Temperature step is invalid.' : !targetsValid ? 'The current target is invalid or unavailable.' : !serviceAvailable(hass, 'set_temperature') ? 'The set_temperature service is unavailable.' : '';
   const canSet = ready && !reason;
   const choiceSpecs = [
@@ -75,7 +92,7 @@ export function buildModel(hass, rawConfig, identity = null, { now = Date.now(),
     entity: config.entity, name: config.name || attr(attributes, 'friendly_name') || config.entity || 'Thermal Intelligence',
     provider, connected, available, ready, readiness, unit, min, max, step, stepSource,
     lock: provider.kind === 'vtherm' ? vthermLock(attributes, connected && available) : null,
-    keys, targets, ranged, current, choices, canSet, reason,
+    keys, targets, ranged, readOnlyRange, current, choices, canSet, reason,
     attrs: attributes, state: state?.state ?? null, action: available ? attr(attributes, 'hvac_action') ?? null : null,
     activity: activityFor(state, provider, available, connected),
     ownership: { label: 'Unknown', detail: 'No authoritative ownership contract is configured; presets and temperatures do not establish ownership.' },

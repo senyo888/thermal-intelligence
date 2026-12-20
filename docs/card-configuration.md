@@ -194,6 +194,12 @@ The card quantizes target edits to the valid step grid within the provider limit
 
 Frost is selectable only if the provider advertises its exact preset value. For example, `preset_labels: {frost: Frost}` changes that value's display label; it neither creates Frost support nor maps an unrelated preset to a different service value. Preset `none` and a coincident target temperature do not establish manual ownership or the absence of a schedule.
 
+### Honeywell Lyric
+
+In the development build, the card can show **Lower** and **Upper** targets while Lyric reports Heat or Cool during automatic changeover. If you see **Range · read-only**, open the thermostat overview for details. Home Assistant needs to identify the entity as Lyric. No extra card setting is required.
+
+You can still adjust a normal single target in Heat or Cool. When Lyric reports Auto, shown as **Heat & cool** (`heat_cool`) in TI, you can adjust either end of a valid range.
+
 ## Original source mappings and named features
 
 A configured direct source selects its explicit sensor. If the direct key is omitted, the first matching `trend`, `humidity` or `valve` entry in `telemetry` can supply that surface. An explicitly empty direct key disables that mapping; an invalid or unavailable explicit source never triggers a search for a replacement. The editor clears a direct override by removing its key.

@@ -46,6 +46,12 @@ Input increments prefer the entity's positive `target_temp_step`, followed by th
 
 The pure model does not call services. Setup, normalization, preview, editor save/reopen, rendering and reconnection must remain read-only. Dispatch, pending state, late results and observed convergence belong to the command coordinator described in [the architecture](../ARCHITECTURE.md).
 
+### Lyric automatic changeover in development
+
+When the entity registry identifies `lyric`, Heat or Cool can report both target features, an explicit null `temperature` and two ordered targets within the reported limits. TI displays that pair as read-only. The reported mode stays unchanged. Other controls retain their own eligibility checks. If the current registry row conflicts with a standard adapter’s verified Lyric identity, or now identifies Lyric instead, TI pauses climate controls until identity is verified again.
+
+In [Home Assistant Core 2026.12.3](https://github.com/home-assistant/core/blob/88cf139e2cae5a6b00e7c4ee747b0cf28178b572/homeassistant/components/lyric/climate.py#L320-L362), Lyric reads both temperature arguments only in Auto (`heat_cool`). TI allows a pair only in that mode and a single target only in Heat or Cool. TI never derives a single command from the displayed range or switches modes to make an edit.
+
 ## Activity and VT details
 
 Standard `hvac_action` is labelled as integration-reported activity. For VT, reported `heating` displays **Heat requested** with the limitation that physical heat delivery is unverified. Neither service success, target convergence, device activity nor valve opening establishes physical heat transfer.
