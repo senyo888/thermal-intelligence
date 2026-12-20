@@ -63,7 +63,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       const current = this._hass?.entities?.[entity];
       const row = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim()
         ? current : this._lookupRow;
-      if (row) this._invalidateIdentity(row.platform);
+      if (row) this._invalidateIdentity(row.platform, { provisional: true });
     }
     this._lookupRow = null;
     this._registryKey = null;
@@ -160,11 +160,11 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._knownVT = this._vtByConnection.get(next.connection);
     } else this._knownVT = new Set();
   }
-  _invalidateIdentity(platform) {
+  _invalidateIdentity(platform, { provisional = false } = {}) {
     this._identity = IDENTITY_REQUIRED;
     // Keep a distinct candidate for every change so an earlier reply cannot
     // verify a replacement that switched away and back during the lookup.
-    this._requiredIdentities.set(this.config.entity, { platform });
+    this._requiredIdentities.set(this.config.entity, { platform, provisional });
   }
   async _refreshIdentity() {
     const hass = this._hass, entity = this.config.entity;
@@ -237,7 +237,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
         // agree with the fresh registry response for this exact entity.
         const disagrees = current && (current.entity_id !== entity
           || (Object.hasOwn(current, 'platform') && current.platform !== entry.platform));
-        if (disagrees || entry.platform !== expected.platform) {
+        // An interrupted initial read left only a provisional display row.
+        // A fresh VT response can replace it, never an actual conflict.
+        const verifiedVT = expected.provisional && entry.platform === 'versatile_thermostat';
+        if (disagrees || (!verifiedVT && entry.platform !== expected.platform)) {
           throw new Error('Registry identity changed during lookup');
         }
       }

@@ -568,6 +568,15 @@ for (const reset of ['configuration', 'reattach', 'in-place edit', 'in-place rea
     await expect(increase(page)).toBeDisabled();
     await page.evaluate(() => fixture.cards[0]._temperature(22));
     expect(await calls(page)).toEqual([]);
+    expect(await page.evaluate(() => fixture.cards[0].model().provider.kind)).toBe('vtherm');
+    await page.evaluate(() => {
+      fixture.hass.states[fixture.config.entity].attributes.is_ready = true;
+      fixture.refresh();
+    });
+    await expect(increase(page)).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+    await increase(page).click();
+    expect(await calls(page)).toHaveLength(1);
   });
 }
 
