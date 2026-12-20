@@ -15,7 +15,9 @@ export function lyricPlatformConflict(identity, entry) {
 export function resolveProvider(config, identity, currentEntry) {
   const unknown = (status, reason) => ({ kind: 'unknown', status, label: 'Provider unverified', evidence: 'No matching registry evidence', reason });
   if (!config.entity) return unknown('unconfigured', 'Select a climate entity.');
-  if (identity === IDENTITY_REQUIRED || lyricPlatformConflict(identity, currentEntry)) {
+  const unverifiedVT = currentEntry?.entity_id === config.entity
+    && currentEntry.platform === 'versatile_thermostat' && identity?.platform !== 'versatile_thermostat';
+  if (unverifiedVT || identity === IDENTITY_REQUIRED || lyricPlatformConflict(identity, currentEntry)) {
     return unknown('invalid', 'Controls are paused until Home Assistant verifies the thermostat provider.');
   }
   if (identity !== null && identity !== undefined) {

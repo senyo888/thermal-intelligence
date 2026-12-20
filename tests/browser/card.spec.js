@@ -489,6 +489,135 @@ test('a failed lookup after editing a Lyric card cannot relax its target rules',
   expect(await calls(page)).toEqual([]);
 });
 
+for (const platform of ['generic_thermostat', 'lyric']) {
+  for (const guard of ['unready', 'locked']) {
+    test(`an in-flight VT reply keeps ${guard} controls blocked after a ${platform} row`, async ({ page }) => {
+      await page.evaluate(({ platform, guard }) => {
+        const id = fixture.config.entity;
+        Object.assign(fixture.hass.states[id].attributes, {
+          is_ready: guard === 'locked', is_lock_configured: true,
+          specific_states: { is_locked: guard === 'locked' }, lock_manager: { lock_users: true },
+        });
+        fixture.hass.callWS = () => new Promise(resolve => { window.finishRegistry = resolve; });
+        fixture.configure({ ...fixture.config, adapter: 'standard' });
+        fixture.hass.entities = { [id]: { entity_id: id, platform } };
+        fixture.refresh();
+      }, { platform, guard });
+      await expect(increase(page)).toBeDisabled();
+      await page.evaluate(() => window.finishRegistry({ entity_id: fixture.config.entity, platform: 'versatile_thermostat' }));
+      await expect(increase(page)).toBeDisabled();
+      expect(await page.evaluate(() => fixture.cards[0].model().provider.kind)).toBe('vtherm');
+      await page.evaluate(async () => {
+        const card = fixture.cards[0];
+        await card._temperature(22);
+        await card._request('set_hvac_mode', { hvac_mode: 'off' });
+        fixture.hass.entities[fixture.config.entity].platform = 'versatile_thermostat';
+        fixture.refresh();
+      });
+      await expect(increase(page)).toBeDisabled();
+      expect(await calls(page)).toEqual([]);
+    });
+  }
+}
+
+test('new VT evidence retires an already verified generic thermostat before dispatch', async ({ page }) => {
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.states[id].attributes.is_ready = false;
+    fixture.hass.entities = { [id]: { entity_id: id, platform: 'versatile_thermostat' } };
+    return fixture.cards[0]._temperature(22);
+  });
+  expect(await calls(page)).toEqual([]);
+  await page.evaluate(() => fixture.refresh());
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => {
+    fixture.hass.entities = {};
+    fixture.refresh();
+    return fixture.cards[0]._temperature(22);
+  });
+  await expect(increase(page)).toBeDisabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const reset of ['configuration', 'reattach', 'in-place edit', 'in-place reattach']) {
+  test(`${reset} cannot promote a generic display row during a pending VT lookup`, async ({ page }) => {
+    await page.evaluate(reset => {
+      const id = fixture.config.entity;
+      fixture.hass.states[id].attributes.is_ready = false;
+      window.reads = [];
+      fixture.hass.callWS = () => new Promise(resolve => window.reads.push(resolve));
+      fixture.hass.connection.socket = {};
+      fixture.refresh();
+      fixture.hass.entities = { [id]: { entity_id: id, platform: 'generic_thermostat' } };
+      if (!reset.startsWith('in-place')) fixture.refresh();
+      if (!reset.endsWith('reattach')) fixture.configure({ ...fixture.config, name: 'Edited' });
+      else {
+        const card = fixture.cards[0], parent = card.parentNode;
+        card.remove();
+        parent.append(card);
+      }
+      window.reads[0]({ entity_id: id, platform: 'generic_thermostat' });
+    }, reset);
+    await expect(increase(page)).toBeDisabled();
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.hass.entities = {};
+      fixture.refresh();
+      window.reads[1]({ entity_id: id, platform: 'versatile_thermostat' });
+    });
+    await expect(increase(page)).toBeDisabled();
+    await page.evaluate(() => fixture.cards[0]._temperature(22));
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const outcome of ['late generic', 'failed']) {
+  test(`a VT row changed in place survives a ${outcome} lookup and later omission`, async ({ page }) => {
+    await page.evaluate(outcome => {
+      const id = fixture.config.entity;
+      fixture.hass.states[id].attributes.is_ready = false;
+      fixture.hass.callWS = () => new Promise((resolve, reject) => { window.lookup = { resolve, reject }; });
+      fixture.hass.connection.socket = {};
+      fixture.refresh();
+      fixture.hass.entities = { [id]: { entity_id: id, platform: 'generic_thermostat' } };
+      fixture.refresh();
+      fixture.hass.entities[id].platform = 'versatile_thermostat';
+      if (outcome === 'failed') window.lookup.reject(new Error('Registry unavailable'));
+      else window.lookup.resolve({ entity_id: id, platform: 'generic_thermostat' });
+    }, outcome);
+    await page.evaluate(() => { fixture.hass.entities = {}; fixture.refresh(); });
+    await expect(increase(page)).toBeDisabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().provider.kind)).toBe('vtherm');
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const [prior, adapter] of [['pending', 'auto'], ['observed', 'auto'], ['pending', 'standard'], ['observed', 'standard']]) {
+  test(`a ready VT replacement cannot inherit ${prior} feedback from ${adapter}`, async ({ page }) => {
+    if (adapter === 'standard') {
+      await page.evaluate(() => {
+        fixture.registryFailure = true;
+        fixture.configure({ ...fixture.config, adapter: 'standard' });
+      });
+      await expect(increase(page)).toBeEnabled();
+    }
+    await page.evaluate(prior => { fixture.behavior = prior === 'pending' ? 'pending' : 'observe'; }, prior);
+    await increase(page).click();
+    const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.presentationStatus.phase);
+    await expect.poll(phase).toBe(prior);
+    await page.evaluate(prior => {
+      const id = fixture.config.entity;
+      fixture.hass.entities = { [id]: { entity_id: id, platform: 'versatile_thermostat' } };
+      fixture.hass.states[id].attributes.is_ready = true;
+      fixture.apply(fixture.calls[0]);
+      if (prior === 'pending') fixture.pending[0].resolve();
+    }, prior);
+    await expect(increase(page)).toBeEnabled();
+    expect(['pending', 'observed']).not.toContain(await phase());
+    expect(await calls(page)).toHaveLength(1);
+  });
+}
+
 test('a VT row received during a lookup retains readiness restrictions after a late generic reply', async ({ page }) => {
   await page.evaluate(() => {
     const id = fixture.config.entity;

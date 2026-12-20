@@ -138,6 +138,16 @@ test('auto needs matching registry evidence; names never identify providers', ()
   assert.equal(buildModel(h, { ...config, adapter: 'vtherm' }, identity).canSet, false);
 });
 
+test('fresh VT evidence blocks dispatch with a stale standard identity before the next render', () => {
+  const h = { ...fixture({ temperature: 20 }), entities: { [entity]: vtIdentity } };
+  for (const previous of [null, identity, lyric]) {
+    const m = buildModel(h, { entity, adapter: 'standard' }, previous);
+    assert.equal(m.ready, false);
+    assert.equal(m.choices.some(choice => choice.enabled), false);
+    assert.throws(() => targetPayload(m, 'temperature', 21));
+  }
+});
+
 test('known VT cannot bypass missing, false or malformed readiness with standard adapter', () => {
   for (const is_ready of [undefined, null, false, 'true', 1]) {
     const m = buildModel(fixture({ is_ready }), { ...config, adapter: 'standard' }, vtIdentity);
