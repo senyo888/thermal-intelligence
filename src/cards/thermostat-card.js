@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { bindHumidityTrack } from './humidity-track.js';
 import { normalizeConfig, snapshotDialogConfig, CARD_TYPE, EDITOR_TAG } from '../model/config.js';
-import { IDENTITY_REQUIRED, lyricPlatformConflict } from '../providers/identity.js';
+import { IDENTITY_REQUIRED, lyricPlatformConflict, registryIds, registryIdsConflict } from '../providers/identity.js';
 import { FollowRegistry } from '../providers/follow-registry.js';
 import { pluginFollowNeeded } from '../model/follow-reading.js';
-import { buildModel, targetPayload, targetBoundary, quantize } from '../model/climate.js';
+import { buildModel, partialRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
 import { CommandCoordinator } from '../commands/coordinator.js';
 import { styles, mappedControlStyles, expandedStyles } from './styles.js';
 import { selectHeaderIcons } from '../model/header-icons.js';
@@ -184,9 +184,15 @@ export class ThermalIntelligenceCard extends HTMLElement {
         this._acceptIdentity(cached);
         return;
       }
-      if (!lyricPlatformConflict(this._identity, cached)) return;
+      const conflict = lyricPlatformConflict(this._identity, cached);
+      if (!conflict) {
+        if (this._identity.platform !== 'lyric') return;
+        const partial = partialRegistryKey(hass, entity);
+        if (!partial) this._identity.partialKey = null;
+        if (!partial || partial === this._identity.partialKey) return;
+      }
       this._registryStatus = 'unavailable';
-      this._invalidateIdentity(cached.platform);
+      this._invalidateIdentity(conflict ? cached.platform : null);
     }
     // A conflicting row cannot confirm itself. Require an independent read in
     // this session, even if the row disappears or the adapter is explicit.
@@ -203,7 +209,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
     } else if (this._knownVT.has(entity)) this._identity = { entity_id: entity, platform: 'versatile_thermostat' };
     if (hass.connected !== true) { this._registryStatus = 'unavailable'; return; }
     const expected = this._requiredIdentities.get(entity);
+    const partial = partialRegistryKey(hass, entity);
     if (this._registryStatus === 'loading') {
+      // Retire the pending candidate even if the row later changes back
+      // or disappears. A later read must prove the replacement.
+      if ((partial && partial !== this._lookupPartialKey) || registryIdsConflict(this._lookupIds, cached)) {
+        if (validCache) this._invalidateIdentity(cached.platform);
+        else this._invalidateIdentity(expected?.platform ?? null, expected);
+        return;
+      }
+      if (cached?.entity_id === entity) Object.assign(this._lookupIds, registryIds(cached));
       // A display row cannot waive VT checks while the registry read is
       // pending. Keep restrictive evidence even if the row later disappears.
       if (!needsRead && cachedVT) {
@@ -229,6 +244,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
       return row?.entity_id === entity && row.platform === 'versatile_thermostat' ? row : null;
     };
     this._lookupRow = null;
+    this._lookupPartialKey = partial;
+    this._lookupIds = registryIds(cached);
     const token = ++this._identityToken; this._registryStatus = 'loading';
     try {
       const entry = await hass.callWS({ type: 'config/entity_registry/get', entity_id: entity });
@@ -245,6 +262,14 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (lyricPlatformConflict(entry, this._lookupRow)) {
         this._invalidateIdentity(null, { provisional: true });
         throw new Error('Registry evidence changed during lookup');
+      }
+      // Check the snapshot again before accepting a reply. In-place changes
+      // can reach the card without a hass update. Optional IDs may be absent.
+      const latest = partialRegistryKey(this._hass, entity);
+      if ((latest && latest !== partial) || registryIdsConflict(this._lookupIds, current)
+          || registryIdsConflict(this._lookupIds, entry) || registryIdsConflict(current, entry)) {
+        this._invalidateIdentity(expected?.platform ?? null, expected);
+        throw new Error('Registry row changed during lookup');
       }
       if (expected) {
         // A frontend row can omit the platform. A supplied platform must
@@ -283,6 +308,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if (entry.platform === 'lyric') this._requiredIdentities.set(entry.entity_id, { platform: null });
     else this._requiredIdentities.delete(entry.entity_id);
     this._identity = { entity_id: entry.entity_id, platform: entry.platform, device_id:entry.device_id };
+    if (entry.platform === 'lyric') this._identity.partialKey = partialRegistryKey(this._hass, entry.entity_id);
     if (entry.platform === 'versatile_thermostat') this._knownVT.add(entry.entity_id);
     else this._knownVT.delete(entry.entity_id);
     this._registryStatus = 'verified';

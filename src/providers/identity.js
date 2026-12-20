@@ -6,6 +6,22 @@ const own = (object, key) => object != null && Object.hasOwn(object, key);
 // Missing proof can allow an explicit adapter. Conflicting proof never can.
 export const IDENTITY_REQUIRED = Symbol('registry proof required');
 
+// Frontend rows can omit registry fields. Compare only shared identifiers,
+// treating absent device IDs (undefined in the frontend, null in HA) alike.
+const registryFields = ['id', 'unique_id', 'config_entry_id', 'device_id'];
+export function registryIds(row) {
+  const ids = {};
+  for (const key of registryFields) {
+    if (own(row, key)) ids[key] = row[key] ?? null;
+  }
+  return ids;
+}
+
+export function registryIdsConflict(left, right) {
+  return registryFields.some(key => own(left, key) && own(right, key)
+    && (left[key] ?? null) !== (right[key] ?? null));
+}
+
 export function lyricPlatformConflict(identity, entry) {
   if (!identity?.platform || !entry?.platform || identity.platform === 'versatile_thermostat') return false;
   return entry.entity_id === identity.entity_id && entry.platform !== identity.platform

@@ -409,6 +409,17 @@ test('a Lyric identity conflict disables all climate choices without weakening V
   assert.equal(vt.canSet, false);
 });
 
+test('in-place platform omission blocks a previously verified Lyric command before the next render', () => {
+  const h = { ...fixture({ temperature: 20 }), entities: { [entity]: { ...lyric } } };
+  assert.equal(buildModel(h, config, lyric).canSet, true);
+  delete h.entities[entity].platform;
+  const m = buildModel(h, { entity, adapter: 'standard' }, lyric);
+  assert.equal(m.ready, false);
+  assert.equal(m.choices.some(choice => choice.enabled), false);
+  assert.throws(() => targetPayload(m, 'temperature', 21));
+  assert.equal(buildModel(h, config, identity).canSet, true);
+});
+
 test('Lyric never substitutes a different payload shape for the reported mode', () => {
   const h = fixture({ ...changeover, supported_features: 2 });
   const state = h.states[entity];

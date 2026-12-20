@@ -787,6 +787,191 @@ test('a VT row received during a lookup retains readiness restrictions after a l
   expect(await calls(page)).toEqual([]);
 });
 
+for (const mode of ['heat', 'cool']) {
+  test(`verified Lyric in ${mode} rechecks an omitted platform before a standard range edit`, async ({ page }) => {
+    await lyricState(page, mode, 20);
+    await expect(increase(page)).toBeEnabled();
+    await marker(page).focus();
+    await page.keyboard.down('ArrowUp');
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      window.reads = [];
+      fixture.hass.callWS = () => new Promise(resolve => window.reads.push(resolve));
+      delete fixture.hass.entities[id].platform;
+      Object.assign(fixture.hass.states[id].attributes, {
+        supported_features: 2, temperature: null, target_temp_low: 19, target_temp_high: 24,
+      });
+      fixture.refresh();
+      fixture.refresh();
+    });
+    await page.keyboard.up('ArrowUp');
+    expect(await page.evaluate(() => window.reads.length)).toBe(1);
+    await page.evaluate(() => fixture.cards[0]._temperature(20, 'target_temp_low'));
+    expect(await calls(page)).toEqual([]);
+    await page.evaluate(() => window.reads[0]({ entity_id: fixture.config.entity, platform: 'generic_thermostat' }));
+    await expect(increase(page, 'target_temp_low')).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+    await increase(page, 'target_temp_low').click();
+    expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+      payload: { entity_id: 'climate.fixture_thermostat', target_temp_low: 19.5, target_temp_high: 24 } }]);
+  });
+}
+
+test('a partial Lyric row is rechecked on changed target support, not telemetry or repeated renders', async ({ page }) => {
+  await lyricState(page, 'cool', 20);
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    window.reads = 0;
+    fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: ++window.reads === 1 ? 'lyric' : 'generic_thermostat' });
+    fixture.hass.entities = { [id]: { entity_id: id } };
+    fixture.refresh();
+  });
+  await expect(increase(page)).toBeEnabled();
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    for (let i = 0; i < 5; i++) {
+      fixture.hass.entities[id] = { entity_id: id };
+      fixture.hass.states[id].attributes.current_temperature = 18 + i;
+      fixture.refresh();
+    }
+  });
+  expect(await page.evaluate(() => window.reads)).toBe(1);
+  await page.evaluate(() => {
+    Object.assign(fixture.hass.states[fixture.config.entity].attributes, {
+      supported_features: 2, temperature: null, target_temp_low: 19, target_temp_high: 24,
+    });
+    fixture.refresh();
+  });
+  await expect(increase(page, 'target_temp_high')).toBeEnabled();
+  expect(await page.evaluate(() => window.reads)).toBe(2);
+  expect(await calls(page)).toEqual([]);
+});
+
+test('an omitted Lyric platform blocks explicit fallback on failed, mismatched and stale reads', async ({ page }) => {
+  await page.clock.install();
+  await lyricState(page, 'heat', 20);
+  await page.evaluate(() => fixture.configure({ ...fixture.config, adapter: 'standard' }));
+  await expect(increase(page)).toBeEnabled();
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    window.reads = 0;
+    fixture.hass.callWS = async () => {
+      if (++window.reads === 1) throw new Error('Offline');
+      if (window.reads === 2) return { entity_id: 'climate.other', platform: 'generic_thermostat' };
+      return new Promise(resolve => { window.finishRead = resolve; });
+    };
+    fixture.hass.entities = { [id]: { entity_id: id, id: 'first' } };
+    fixture.refresh();
+  });
+  for (const delay of [0, 1000, 2000]) {
+    await page.clock.runFor(delay);
+    await page.evaluate(() => { fixture.refresh(); return fixture.cards[0]._temperature(22); });
+    expect(await calls(page)).toEqual([]);
+    await expect(increase(page)).toBeDisabled();
+  }
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities[id].id = 'second';
+    window.finishRead({ entity_id: id, platform: 'generic_thermostat' });
+  });
+  await page.clock.runFor(10000);
+  await page.evaluate(() => fixture.refresh());
+  await expect(increase(page)).toBeDisabled();
+  expect(await page.evaluate(() => window.reads)).toBe(3);
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const locked of [false, true]) {
+  test(`an omitted Lyric platform cannot bypass a fresh ${locked ? 'locked' : 'unready'} VT response`, async ({ page }) => {
+    await lyricState(page, 'heat', 20);
+    await page.evaluate(locked => {
+      const id = fixture.config.entity;
+      Object.assign(fixture.hass.states[id].attributes, {
+        is_ready: locked, is_lock_configured: true, specific_states: { is_locked: locked },
+      });
+      fixture.hass.entities = { [id]: { entity_id: id } };
+      fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'versatile_thermostat' });
+      fixture.refresh();
+    }, locked);
+    expect(await page.evaluate(() => fixture.cards[0].model().provider.kind)).toBe('vtherm');
+    await expect(increase(page)).toBeDisabled();
+    await page.evaluate(() => fixture.cards[0]._temperature(21));
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const change of [
+  'different reply ID', 'changed back', 'removed after change', 'arrived during lookup',
+  'completed in place', 'completed and removed', 'completed with a different ID',
+]) {
+  test(`a stale Lyric replacement read cannot grant range edits (${change})`, async ({ page }) => {
+    await page.clock.install();
+    await lyricState(page, 'heat', 20);
+    await page.evaluate(change => {
+      const entity_id = fixture.config.entity;
+      Object.assign(fixture.hass.states[entity_id].attributes, {
+        supported_features: 2, temperature: null, target_temp_low: 19, target_temp_high: 24,
+      });
+      fixture.hass.callWS = () => new Promise(resolve => { window.finishRead = resolve; });
+      const show = id => {
+        fixture.hass.entities = id ? { [entity_id]: { entity_id, id } } : {};
+        fixture.refresh();
+      };
+      if (change === 'arrived during lookup') {
+        show(null);
+        fixture.configure({ ...fixture.config, adapter: 'standard' });
+        show('second');
+      } else {
+        show('first');
+        if (change.startsWith('completed')) {
+          Object.assign(fixture.hass.entities[entity_id], { id: 'second', platform: 'generic_thermostat' });
+          if (change !== 'completed in place') fixture.refresh();
+          if (change === 'completed and removed') show(null);
+        } else if (change !== 'different reply ID') {
+          show('second');
+          show(change === 'changed back' ? 'first' : null);
+        }
+      }
+      window.finishRead({ entity_id, platform: 'generic_thermostat', id: change === 'different reply ID' ? 'other' : 'first' });
+    }, change);
+    await page.evaluate(() => fixture.cards[0]._temperature(20, 'target_temp_low'));
+    expect(await calls(page)).toEqual([]);
+    await expect(increase(page, 'target_temp_low')).toBeDisabled();
+    await page.clock.runFor(1000);
+    await page.evaluate(() => {
+      fixture.hass.callWS = async ({ entity_id }) => ({
+        entity_id, id: fixture.hass.entities[entity_id]?.id ?? 'second', platform: 'generic_thermostat',
+      });
+      fixture.refresh();
+    });
+    await expect(increase(page, 'target_temp_low')).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test('confirmed Lyric changeover remains read-only through repeated platform omissions', async ({ page }) => {
+  await lyricState(page, 'heat');
+  const reads = await page.evaluate(async () => {
+    const entity_id = fixture.config.entity;
+    let reads = 0;
+    fixture.hass.callWS = async () => {
+      reads++;
+      return { entity_id, platform: 'lyric', device_id: null };
+    };
+    for (const complete of [false, false, true, false, false]) {
+      fixture.hass.entities[entity_id] = complete ? { entity_id, platform: 'lyric' } : { entity_id, device_id: undefined };
+      fixture.refresh();
+      await Promise.resolve();
+    }
+    return reads;
+  });
+  expect(reads).toBe(2);
+  await expect(card(page).locator('.condition')).toContainText(/read.only/i);
+  await expect(increase(page, 'target_temp_low')).toBeDisabled();
+  await page.evaluate(() => fixture.cards[0]._temperature(20, 'target_temp_low'));
+  expect(await calls(page)).toEqual([]);
+});
+
 test('a partial Lyric row needs a fresh matching read and cannot contradict it by omission', async ({ page }) => {
   await page.clock.install();
   await page.evaluate(() => {

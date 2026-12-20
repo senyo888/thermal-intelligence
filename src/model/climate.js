@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { finiteNumber, normalizeConfig } from './config.js';
 import { buildSourceTelemetry } from './telemetry.js';
-import { providerReadiness, resolveProvider } from '../providers/identity.js';
+import { IDENTITY_REQUIRED, registryIds, providerReadiness, resolveProvider } from '../providers/identity.js';
 import { vthermDetails, vthermLock } from '../providers/vtherm.js';
 
 export const FEATURES = Object.freeze({ TARGET_TEMPERATURE: 1, TARGET_TEMPERATURE_RANGE: 2, FAN_MODE: 8, PRESET_MODE: 16, SWING_MODE: 32, SWING_HORIZONTAL_MODE: 512 });
@@ -10,6 +10,17 @@ const attr = (attributes, key) => own(attributes, key) ? attributes[key] : undef
 const number = (attributes, key) => finiteNumber(attr(attributes, key));
 const strings = (value) => Array.isArray(value) ? [...new Set(value.filter((item) => typeof item === 'string' && item.trim()))] : [];
 const serviceAvailable = (hass, name) => own(hass?.services?.climate, name) && hass.services.climate[name] !== null && hass.services.climate[name] !== undefined;
+
+// An omitted platform can signal a replacement under the same entity ID.
+// Only registry identifiers and target support matter, never live temperatures.
+export function partialRegistryKey(hass, entity) {
+  const row = hass?.entities?.[entity];
+  if (!row || row.entity_id !== entity || own(row, 'platform')) return null;
+  const flags = hass.states?.[entity]?.attributes?.supported_features;
+  const targets = Number.isSafeInteger(flags) && flags >= 0
+    ? flags & (FEATURES.TARGET_TEMPERATURE | FEATURES.TARGET_TEMPERATURE_RANGE) : null;
+  return JSON.stringify([targets, registryIds(row)]);
+}
 
 function activityFor(state, provider, available, connected) {
   if (!connected) return { label: 'Disconnected', detail: 'Activity cannot be refreshed.' };
@@ -26,7 +37,10 @@ export function buildModel(hass, rawConfig, identity = null, { now = Date.now(),
   const attributes = state?.attributes ?? {};
   const connected = hass?.connected === true || (hass?.connected !== false && hass?.connection?.connected === true);
   const available = !!state && typeof state.state === 'string' && !['unknown', 'unavailable', ''].includes(state.state);
-  const provider = resolveProvider(config, identity, hass?.entities?.[config.entity]);
+  // In-place registry changes can precede the next hass update and render.
+  const partial = identity?.platform === 'lyric' ? partialRegistryKey(hass, config.entity) : null;
+  const proof = partial !== null && partial !== identity.partialKey ? IDENTITY_REQUIRED : identity;
+  const provider = resolveProvider(config, proof, hass?.entities?.[config.entity]);
   const readiness = providerReadiness(provider, attributes);
   const ready = connected && available && readiness.ready;
   const unitValue = hass?.config?.unit_system?.temperature;

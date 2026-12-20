@@ -52,6 +52,8 @@ When the entity registry identifies `lyric`, Heat or Cool can report both target
 
 Within that session the card requires a fresh `config/entity_registry/get` response matching the entity and the latest reported platform. Removing the conflicting row, changing the card configuration or selecting an explicit adapter cannot restore the old identity. A frontend row for that entity may omit the platform. If present, it must agree with the response.
 
+If a verified Lyric entity’s frontend row omits the platform, the card checks the registry before allowing another adjustment. A fresh response can confirm a standard replacement under the same entity ID. Registry identifiers supplied by both sides must agree. Changes to those identifiers or to single-target and range support trigger a new check while the platform remains absent. Repeated updates to the measured temperature do not trigger more reads.
+
 A display row that disappears during an initial lookup cannot grant controls after a failed read. If that temporary row and the initial response disagree about Lyric, controls stay paused for a new independent check.
 
 A known Lyric thermostat or a disputed identity requires an independent registry read after a configuration change or reconnect. A cached row alone cannot restore controls, even with an explicit adapter. After three failed reads, reconnect to start a fresh check. Replies from the old session are ignored.

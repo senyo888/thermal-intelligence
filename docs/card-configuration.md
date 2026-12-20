@@ -202,6 +202,8 @@ You can still adjust a normal single target in Heat or Cool. When Lyric reports 
 
 If a thermostat using the standard climate adapter changes to or from Lyric under the same entity ID, the card discards unfinished edits and checks the registry again. Controls stay paused until Home Assistant confirms the integration, even if you select the Standard adapter or the conflicting entry disappears. After a card edit or reconnect, a known Lyric thermostat also needs a fresh registry check. Once controls return, start a new adjustment.
 
+If Home Assistant lists a Lyric thermostat without naming the integration, the card checks the registry again. A confirmed replacement can then use its own temperature controls without a reconnect.
+
 ## Original source mappings and named features
 
 A configured direct source selects its explicit sensor. If the direct key is omitted, the first matching `trend`, `humidity` or `valve` entry in `telemetry` can supply that surface. An explicitly empty direct key disables that mapping; an invalid or unavailable explicit source never triggers a search for a replacement. The editor clears a direct override by removing its key.
