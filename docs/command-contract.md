@@ -26,7 +26,9 @@ The card updates context whenever HA state, selection, preview or configuration 
 
 Only one request may be in flight per card. Rapid subsequent attempts are refused rather than queued. The card may retain an unsubmitted local draft, but must require deliberate interaction to submit it later. Concurrent backend changes are observed; they do not trigger corrective writes from the card.
 
-### Mode changes in development
+<a id="mode-changes-in-development"></a>
+
+### Mode changes in the 1.0.3 release candidate
 
 A new HVAC mode cancels an unfinished dial or keyboard adjustment. Changing the preset also cancels the draft, even when the target stays the same. If a temperature or preset request was already sent, a change of mode ends tracking as uncertain. A matching value in the new mode cannot confirm the previous request. An unsettled service call still blocks new requests. A deliberate HVAC mode request can observe its own transition.
 

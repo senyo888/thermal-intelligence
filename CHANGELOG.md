@@ -2,6 +2,10 @@
 
 <a id="unreleased"></a>
 
+## 1.0.3-rc.1 — Unreleased
+
+RC1 carries forward the VT compatibility fixes from Beta 1. The picker shows **Thermal Intelligence Thermostat · RC**. Existing cards keep their saved settings. [Compatibility and rollback](docs/migration.md#103-rc1-compatibility-unreleased)
+
 ## 1.0.3-beta.1 — Unreleased
 
 - Show both [Honeywell Lyric targets](docs/card-configuration.md#honeywell-lyric) during automatic changeover when Heat or Cool reports a range. The range is read-only in those modes.

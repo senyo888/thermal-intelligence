@@ -91,7 +91,7 @@ Tapping a displayed VT icon opens its current observation and available provider
 
 [VT 13.0.0-alpha1](https://github.com/jmcollin78/versatile_thermostat/releases/tag/13.0.0-alpha1) removes the old Auto Start/Stop, heating failure and Auto Fan settings during migration. Keep a backup of the provider configuration and record the options you use. Check each optional plugin and any mapped sensors after migration. A missing Auto Start/Stop report leaves the reading **Unknown**. A removed sensor can leave its saved mapping **Unavailable**. TI keeps your mappings and does not install plugins or change provider settings.
 
-The [VT Dashboard 0.5.0-beta1](https://github.com/bontiv/vtherm_dashboard/releases/tag/v0.5.0-beta1) configuration editor treats VT 11 and 12 as read-only. That restriction applies to Dashboard configuration editing. TI uses the selected climate entity's capabilities and readiness. See [native switch identity](provider-contracts.md#additional-vt-observations-and-native-controls) for the difference between released and development behaviour.
+The [VT Dashboard 0.5.0-beta1](https://github.com/bontiv/vtherm_dashboard/releases/tag/v0.5.0-beta1) configuration editor treats VT 11 and 12 as read-only. That restriction applies to Dashboard configuration editing. TI uses the selected climate entity's capabilities and readiness. See [native switch identity](provider-contracts.md#additional-vt-observations-and-native-controls) for the differences between v1.0.2 and the [1.0.3 release candidate](migration.md#103-rc1-compatibility-unreleased).
 
 ## Presets, provider and policy icons
 
