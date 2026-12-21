@@ -1025,29 +1025,97 @@ test('Lyric range-only registry events retire stale reads, ignore unrelated upda
   expect(await calls(page)).toEqual([]);
 });
 
-test('Lyric range-only registry notifications respect exhausted retries and cannot revive an old session', async ({ page }) => {
+for (const first of ['stale reply', 'stale failure']) {
+  test(`Lyric range notification burst recovers after a ${first} without spending the failure budget`, async ({ page }) => {
+    await page.evaluate(() => {
+      fixture.hass.connection.subscribeEvents = async fn => { window.notifyRegistry = fn; return () => {}; };
+    });
+    await partialLyricRange(page, 'cool');
+    const result = await page.evaluate(async first => {
+      const entity_id = fixture.config.entity;
+      const notify = window.notifyRegistry;
+      const event = { data: { action: 'update', entity_id } };
+      const pending = [];
+      fixture.hass.callWS = () => new Promise((resolve, reject) => pending.push({resolve, reject}));
+      for (let i = 0; i < 6; i++) notify(event);
+      const initial = pending.length;
+      if (first === 'stale reply') pending[0].resolve({ entity_id, platform:'generic_thermostat' });
+      else pending[0].reject(new Error('Old read failed'));
+      await Promise.resolve();
+      const paused = !fixture.cards[0].model().ready;
+      pending[1]?.resolve({ entity_id, platform:'lyric' });
+      await Promise.resolve();
+      const recovered = fixture.cards[0].model().choices.some(row => row.service === 'set_hvac_mode' && row.enabled);
+      const reads = pending.length;
+      fixture.hass.connection.socket = {};
+      fixture.refresh();
+      notify(event);
+      return { initial, paused, recovered, reads, afterReconnect: pending.length };
+    }, first);
+    expect(result).toEqual({ initial:1, paused:true, recovered:true, reads:2, afterReconnect:3 });
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test('Lyric notification bursts do not reset the limit after three real read failures', async ({ page }) => {
+  await page.clock.install();
   await page.evaluate(() => {
     fixture.hass.connection.subscribeEvents = async fn => { window.notifyRegistry = fn; return () => {}; };
   });
-  await partialLyricRange(page, 'cool');
-  const result = await page.evaluate(async () => {
-    const id = fixture.config.entity;
-    const notify = window.notifyRegistry;
-    const event = { data: { action: 'update', entity_id: id } };
-    const pending = [];
-    fixture.hass.callWS = () => new Promise(resolve => pending.push(resolve));
-    for (let i = 0; i < 6; i++) notify(event);
-    pending.forEach(resolve => resolve({ entity_id: id, platform: 'generic_thermostat' }));
-    await Promise.resolve();
-    const paused = !fixture.cards[0].model().ready;
-    fixture.hass.connection.socket = {};
-    fixture.refresh();
-    notify(event);
-    return { paused, reads: pending.length };
+  await partialLyricRange(page, 'heat');
+  await page.evaluate(() => {
+    window.readCount = 0;
+    fixture.hass.callWS = async () => { window.readCount++; throw Error('No registry response'); };
   });
-  expect(result).toEqual({ paused: true, reads: 4 });
+  for (const delay of [0, 1010, 2010, 4010]) {
+    if (delay) await page.clock.runFor(delay);
+    await page.evaluate(() => window.notifyRegistry({ data:{action:'update', entity_id:fixture.config.entity} }));
+  }
+  expect(await page.evaluate(() => [window.readCount, fixture.cards[0].model().ready])).toEqual([3,false]);
   expect(await calls(page)).toEqual([]);
 });
+
+for (const result of ['same thermostat', 'different device', 'timeout', 'new session']) {
+  test(`Lyric consecutive target updates while changing mode with ${result}`, async ({ page }) => {
+    await page.clock.install();
+    await page.evaluate(() => {
+      const entity_id = fixture.config.entity;
+      fixture.hass.entities = { [entity_id]: { entity_id, id:'original' } };
+      fixture.hass.connection.socket = {};
+      fixture.behavior = 'pending';
+      window.lyric = { entity_id, id:'original', platform:'lyric', device_id:'first' };
+      fixture.hass.callWS = async () => ({ ...window.lyric });
+      fixture.refresh();
+    });
+    await expand(page);
+    const selector = card(page).locator('[data-choice="hvac_mode"]');
+    await selector.selectOption('off');
+    await page.evaluate(() => {
+      const state = fixture.hass.states[fixture.config.entity];
+      window.proofs = [];
+      fixture.hass.callWS = () => new Promise(resolve => window.proofs.push(resolve));
+      for (const features of [3, 1, 3, 1]) {
+        state.attributes.supported_features = features;
+        fixture.refresh();
+      }
+      fixture.apply(fixture.calls[0]);
+      fixture.pending[0].resolve();
+    });
+    await expect(selector).toBeDisabled();
+    const status = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+    expect(await status()).toBe('accepted');
+    if (result === 'timeout') await page.clock.runFor(10001);
+    await page.evaluate(result => {
+      if (result === 'new session') { fixture.hass.connection.socket = {}; fixture.refresh(); }
+      window.proofs[0]({ ...window.lyric });
+    }, result);
+    expect(await page.evaluate(() => window.proofs.length)).toBe(2);
+    expect(await status()).not.toBe('observed');
+    await page.evaluate(result => window.proofs[1]({ ...window.lyric, device_id:result === 'different device' ? 'second' : 'first' }), result);
+    expect(await status()).toBe(result === 'same thermostat' ? 'observed' : 'uncertain');
+    expect(await calls(page)).toHaveLength(1);
+  });
+}
 
 for (const change of ['remove event', 'row disappeared', 'range support lost']) {
   test(`Lyric range lookup cannot restore controls after ${change}`, async ({ page }) => {

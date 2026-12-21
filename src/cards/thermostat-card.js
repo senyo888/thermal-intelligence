@@ -217,14 +217,28 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // Keep any disputed provider pinned. A notification invalidates a pending
     // answer but cannot establish identity or extend the retry budget.
     const expected = this._requiredIdentities.get(entity);
-    this._identityToken++;
-    this._registryStatus = 'unavailable';
     this._invalidateIdentity(expected?.platform ?? null, expected);
     this._cancelDraft();
-    if (this._partialRange()) this._refreshIdentity();
+    if (this._registryStatus === 'loading' && this._partialRange()) {
+      this._readAgain = true;
+    } else {
+      this._identityToken++;
+      this._registryStatus = 'unavailable';
+      if (this._partialRange()) this._refreshIdentity();
+    }
     this._updateContext(); this._scheduleRender();
   }
-  async _refreshIdentity({ recheckRange = false } = {}) {
+  _repeatIdentityRead() {
+    if (!this._readAgain) return false;
+    // Collapse changes during one read into a single fresh lookup. Only
+    // target changes with unchanged proof may carry a pending mode forward.
+    const continuation = this._checkingTargets() ? this._lyricTargetCheck.modeIdentity : null;
+    this._registryStatus = 'unavailable';
+    this._refreshIdentity({ continuation });
+    this._updateContext(); this._scheduleRender();
+    return true;
+  }
+  async _refreshIdentity({ recheckRange = false, continuation = null } = {}) {
     const hass = this._hass, entity = this.config.entity;
     if (!hass || !entity) { this._registryStatus = 'idle'; return; }
     this._syncIdentityContext();
@@ -236,7 +250,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const cached = hass.entities?.[entity];
     const validCache = cached?.entity_id === entity && typeof cached.platform === 'string' && cached.platform.trim();
     const cachedVT = validCache && cached.platform === 'versatile_thermostat';
-    let checkingTargets = false, modeIdentity = null;
+    let checkingTargets = !!continuation, modeIdentity = continuation;
     if (this._registryStatus === 'verified') {
       if (cachedVT && this._identity.platform !== 'versatile_thermostat' && this._identity.platform !== 'lyric') {
         this._acceptIdentity(cached);
@@ -288,6 +302,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const expected = this._requiredIdentities.get(entity);
     const partial = partialRegistryKey(hass, entity);
     if (this._registryStatus === 'loading') {
+      const check = this._lyricTargetCheck;
+      if (partial && partial !== this._lookupPartialKey && check?.modeIdentity && check.candidate === expected
+          && registryKey(check.modeIdentity.visible) === registryKey(cached)
+          && !registryIdsConflict(this._lookupIds, cached)) {
+        this._lookupPartialKey = partial;
+        this._lookupRange = this._partialRange();
+        check.modeIdentity.key = partial;
+        this._readAgain = true;
+        return;
+      }
       // Retire the pending candidate even if the row later changes back
       // or disappears. A later read must prove the replacement.
       if ((this._lookupRange && !partial && !this._checkingTargets())
@@ -312,17 +336,17 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._acceptIdentity(cached); return;
     }
     if (typeof hass.callWS !== 'function') { this._registryStatus = 'unavailable'; return; }
-    // Only later hass updates trigger retries. After three attempts a conflict
-    // needs a new context. Ordinary lookups can still recover from the cache.
+    // Only failed reads consume the budget. Superseded responses never
+    // verify a candidate and cannot prevent the latest check from starting.
     if (this._registryAttempts >= 3 || Date.now() < this._registryRetryAt) return;
-    this._registryAttempts++;
+    this._readAgain = false;
     const session = this._session();
     const currentVT = () => {
       const row = this._hass.entities?.[entity];
       return row?.entity_id === entity && row.platform === 'versatile_thermostat' ? row : null;
     };
     this._lookupRow = null;
-    this._lookupPartialKey = partial;
+    this._lookupPartialKey = continuation?.key ?? partial;
     this._lookupRange = this._partialRange();
     this._lyricTargetCheck = checkingTargets ? { candidate: expected, modeIdentity } : null;
     this._lookupIds = registryIds(cached);
@@ -330,6 +354,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     try {
       const entry = await hass.callWS({ type: 'config/entity_registry/get', entity_id: entity });
       if (token !== this._identityToken || !this._sameSession(session, this._session()) || this.config.entity !== entity) return;
+      if (this._repeatIdentityRead()) return;
       if (entry?.entity_id !== entity || typeof entry.platform !== 'string' || !entry.platform.trim()) throw new Error('Invalid identity');
       const current = this._hass.entities?.[entity];
       if (expected !== this._requiredIdentities.get(entity)) throw new Error('Registry candidate changed');
@@ -370,6 +395,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._acceptIdentity(entry.platform === 'versatile_thermostat' ? entry : currentVT() ?? entry);
     } catch {
       if (token !== this._identityToken || !this._sameSession(session, this._session())) return;
+      if (this._repeatIdentityRead()) return;
       const current = this._hass.entities?.[entity];
       const valid = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim();
       if (!this._requiredIdentities.has(entity) && lyricPlatformConflict(this._lookupRow, current)) {
@@ -380,6 +406,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       } else {
         if (this._lookupRow && !this._requiredIdentities.has(entity)) this._invalidateIdentity(null, { provisional: true });
         this._registryStatus = 'unavailable';
+        this._registryAttempts++;
         this._registryRetryAt = Date.now() + 1000 * 2 ** (this._registryAttempts - 1);
       }
     }
