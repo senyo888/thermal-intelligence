@@ -54,6 +54,8 @@ Within that session the card requires a fresh `config/entity_registry/get` respo
 
 If a verified Lyric entity’s frontend row omits the platform, the card checks the registry before allowing another adjustment. A fresh response can confirm a standard replacement under the same entity ID. Registry identifiers supplied by both sides must agree. Changes to those identifiers or to single-target and range support trigger a new check while the platform remains absent. Repeated updates to the measured temperature do not trigger more reads.
 
+A replacement can keep the same visible identifiers and range-only support. While its platform is omitted, the card listens for entity registry changes when the connection supports them. A relevant event invalidates an outstanding reply and can trigger a fresh read within the existing retry limit. Without a notification or a visible change, opening the overview for an idle range-only Lyric card in Heat or Cool requests another check. The card does not poll for replacements. After confirming a standard replacement, the card checks again if its incomplete registry row changes or disappears. Conflicting identifiers between a thermostat and its mapped switch anchor block switch control.
+
 A display row that disappears during an initial lookup cannot grant controls after a failed read. If that temporary row and the initial response disagree about Lyric, controls stay paused for a new independent check.
 
 A known Lyric thermostat or a disputed identity requires an independent registry read after a configuration change or reconnect. A cached row alone cannot restore controls, even with an explicit adapter. After three failed reads, reconnect to start a fresh check. Replies from the old session are ignored.

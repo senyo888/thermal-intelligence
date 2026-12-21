@@ -13,13 +13,32 @@ const serviceAvailable = (hass, name) => own(hass?.services?.climate, name) && h
 
 // An omitted platform can signal a replacement under the same entity ID.
 // Only registry identifiers and target support matter, never live temperatures.
-export function partialRegistryKey(hass, entity) {
+export function partialRegistryKey(hass, entity, modeProof = null) {
   const row = hass?.entities?.[entity];
-  if (!row || row.entity_id !== entity || own(row, 'platform')) return null;
+  if (!row || row.entity_id !== entity) return null;
+  let ids = registryIds(row);
+  if (own(row, 'platform')) {
+    // Only compare a restored Lyric row for a mode observation. Keep every
+    // previously visible ID and accept extra fields only from the same proof.
+    if (!modeProof || row.platform !== 'lyric') return null;
+    const { visible, verified } = modeProof;
+    if (Object.keys(visible).some(key => ids[key] !== visible[key])
+        || Object.keys(ids).some(key => !own(visible, key) && ids[key] !== verified[key])) return null;
+    ids = visible;
+  }
   const flags = hass.states?.[entity]?.attributes?.supported_features;
   const targets = Number.isSafeInteger(flags) && flags >= 0
     ? flags & (FEATURES.TARGET_TEMPERATURE | FEATURES.TARGET_TEMPERATURE_RANGE) : null;
-  return JSON.stringify([targets, registryIds(row)]);
+  return JSON.stringify([targets, ids]);
+}
+
+// A confirmed range-only replacement must not pass its edit permission
+// to a different row, even when the row vanishes between two hass updates.
+export function rangeRegistryKey(hass, entity) {
+  const flags = hass?.states?.[entity]?.attributes?.supported_features;
+  if (!Number.isSafeInteger(flags) || flags < 0 || !(flags & FEATURES.TARGET_TEMPERATURE_RANGE)
+      || (flags & FEATURES.TARGET_TEMPERATURE)) return null;
+  return partialRegistryKey(hass, entity);
 }
 
 function activityFor(state, provider, available, connected) {
@@ -39,7 +58,8 @@ export function buildModel(hass, rawConfig, identity = null, { now = Date.now(),
   const available = !!state && typeof state.state === 'string' && !['unknown', 'unavailable', ''].includes(state.state);
   // In-place registry changes can precede the next hass update and render.
   const partial = identity?.platform === 'lyric' ? partialRegistryKey(hass, config.entity) : null;
-  const proof = partial !== null && partial !== identity.partialKey ? IDENTITY_REQUIRED : identity;
+  const replaced = identity?.rangeKey !== undefined && identity.rangeKey !== rangeRegistryKey(hass, config.entity);
+  const proof = replaced || (partial !== null && partial !== identity.partialKey) ? IDENTITY_REQUIRED : identity;
   const provider = resolveProvider(config, proof, hass?.entities?.[config.entity]);
   const readiness = providerReadiness(provider, attributes);
   const ready = connected && available && readiness.ready;

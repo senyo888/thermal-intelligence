@@ -389,3 +389,38 @@ test('external switch change removes historical success without claiming no comm
   await expect(submit(page)).toBeDisabled();
   expect((await calls(page)).length).toBe(1);
 });
+
+for (const device of ['original', 'replacement']) {
+  test(`Lyric overview checks the mapped switch anchor against the ${device} device`, async ({ page }) => {
+    await setup(page);
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      Object.assign(fixture.registry[id], { platform:'lyric', device_id:'original' });
+      fixture.hass.states[id].attributes.supported_features = 2;
+      fixture.hass.entities[id] = { entity_id:id, id:fixture.registry[id].id };
+      fixture.hass.connection.socket = {};
+      fixture.refresh();
+    });
+    await button(page).click();
+    await submit(page).click();
+    await expect(dialog(page)).toContainText('Requested switch state reported');
+    await page.keyboard.press('Escape');
+    await page.evaluate(device => { fixture.registry[fixture.config.entity].device_id = device; }, device);
+    await card(page).locator('[data-device]').click();
+    await expect(card(page).getByRole('dialog')).toBeVisible();
+    await page.keyboard.press('Escape');
+    if (device === 'original') {
+      await expect(button(page)).toBeEnabled();
+      expect(await page.evaluate(() => fixture.cards[0]._coordinator.presentationStatus.phase)).toBe('observed');
+    } else {
+      await expect(button(page)).toBeDisabled();
+      expect(await page.evaluate(() => fixture.cards[0]._coordinator.presentationStatus.phase)).toBe('idle');
+      await page.evaluate(() => {
+        const c = fixture.cards[0];
+        c._openDialog('mapped');
+        c._submitMapped();
+      });
+    }
+    expect(await calls(page)).toHaveLength(1);
+  });
+}

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeConfig, finiteNumber, snapshotDialogConfig } from '../../src/model/config.js';
 import { buildModel, quantize, targetPayload, targetBoundary, FEATURES } from '../../src/model/climate.js';
+import { registryIds, registryIdsConflict } from '../../src/providers/identity.js';
 import { readOwnPath } from '../../src/model/telemetry.js';
 import { HUMIDITY_DEFAULTS, humidityBands, humidityBand, humidityGradient, moveHumidityBoundary, validHumidityBands, legacyHumidityBands } from '../../src/model/humidity.js';
 
@@ -840,5 +841,15 @@ test('disabled valve mappings retain thermostat activity and never substitute an
     assert.equal(m.output.kind,'thermostat');
     assert.equal(m.output.text,'Heating (reported)');
     assert.equal(m.canSet,true);
+  }
+});
+
+test('a lookup that began without a registry row can retain later identifiers and reject a conflicting reply', () => {
+  for (const row of [null, undefined, { entity_id: entity }]) {
+    const seen = registryIds(row);
+    assert.equal(registryIdsConflict(seen, undefined), false);
+    Object.assign(seen, registryIds({ entity_id: entity, device_id: 'first' }));
+    assert.equal(registryIdsConflict(seen, { device_id: 'second' }), true);
+    assert.deepEqual(registryIds(row), {});
   }
 });

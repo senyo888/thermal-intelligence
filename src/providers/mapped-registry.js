@@ -12,7 +12,7 @@ const identity = (entry, entity) => {
 };
 const metadata = (hass, ids) => JSON.stringify(ids.map(id => fields.map(key => ownValue(hass?.entities?.[id], key))));
 const entityId = value => typeof value === 'string' && /^[a-z0-9_]+\.[a-z0-9_]+$/.test(value);
-function affectsMapping(event, ids) {
+export function registryEventAffects(event, ids) {
   const data = ownValue(event, 'data');
   const action = ownValue(data, 'action'), entity = ownValue(data, 'entity_id');
   const oldEntity = ownValue(data, 'old_entity_id');
@@ -48,7 +48,7 @@ export class MappedRegistry {
     }
     Promise.resolve().then(() => hass.connection.subscribeEvents(event => {
       // Invalidate synchronously, including rename/removal; old answers cannot restore proof.
-      if (this.session !== session || !affectsMapping(event, ids)) return;
+      if (this.session !== session || !registryEventAffects(event, ids)) return;
       this._reload();
     }, 'entity_registry_updated')).then(unsubscribe => {
       if (this.session !== session) { unsubscribe?.(); return; }

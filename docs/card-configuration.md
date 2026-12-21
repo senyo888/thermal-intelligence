@@ -204,6 +204,8 @@ If a thermostat using the standard climate adapter changes to or from Lyric unde
 
 If Home Assistant lists a Lyric thermostat without naming the integration, the card checks the registry again. A confirmed replacement can then use its own temperature controls without a reconnect.
 
+If you replace a Lyric thermostat with one that only accepts a range, the card can check again when Home Assistant announces the replacement. If Heat or Cool still shows no editable targets, open the thermostat overview once the previous request has finished. The card checks the registry again when the integration name is missing. Opening the overview sends no thermostat command.
+
 ## Original source mappings and named features
 
 A configured direct source selects its explicit sensor. If the direct key is omitted, the first matching `trend`, `humidity` or `valve` entry in `telemetry` can supply that surface. An explicitly empty direct key disables that mapping; an invalid or unavailable explicit source never triggers a search for a replacement. The editor clears a direct override by removing its key.

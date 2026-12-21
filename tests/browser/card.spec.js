@@ -852,6 +852,8 @@ for (const scenario of [
   'different device', 'different provider', 'changed row', 'failed read', 'unavailable', 'reconnect', 'timeout',
   'wrong state entity', 'stale report', 'contradictory report', 'late VT', 'late unavailability',
   'late session change', 'late identifier change', 'conflicting timestamps during lookup',
+  'restored platform', 'restored during lookup', 'restored in place', 'different restored row', 'vanished row',
+  'restored with verified device', 'conflicting restored device', 'different restored targets',
 ]) {
   test(`Lyric target check during a mode request with ${scenario}`, async ({ page }) => {
     await page.clock.install();
@@ -885,6 +887,7 @@ for (const scenario of [
     await page.evaluate(scenario => {
       const id = fixture.config.entity;
       const reply = { ...window.verifiedLyric };
+      if (scenario === 'restored during lookup') fixture.hass.entities[id].platform = 'lyric';
       if (scenario === 'different device') reply.device_id = 'two';
       if (scenario === 'different provider') reply.platform = 'generic_thermostat';
       if (scenario === 'changed row') fixture.hass.entities[id].config_entry_id = 'other';
@@ -911,17 +914,211 @@ for (const scenario of [
         fixture.hass.states[id] = { ...fixture.hass.states[id], state: 'heat' };
         fixture.refresh();
       }
+      if (scenario.includes('restored device') || scenario === 'restored with verified device' || scenario === 'different restored targets') {
+        fixture.hass.entities[id] = { ...window.verifiedLyric };
+        if (scenario === 'conflicting restored device') fixture.hass.entities[id].device_id = 'other';
+        if (scenario === 'different restored targets') fixture.hass.states[id].attributes.supported_features ^= 2;
+        fixture.refresh();
+      }
+      if (scenario === 'restored platform' || scenario === 'restored in place' || scenario === 'different restored row') {
+        fixture.hass.entities[id].platform = 'lyric';
+        if (scenario === 'different restored row') fixture.hass.entities[id].config_entry_id = 'other';
+        if (scenario !== 'restored in place') fixture.refresh();
+      }
+      if (scenario === 'vanished row') delete fixture.hass.entities[id];
       if (scenario === 'late session change') fixture.hass.connection.socket = {};
       if (scenario === 'late identifier change') fixture.hass.entities[id].config_entry_id = 'other';
       if (scenario === 'late VT') fixture.hass.entities[id].platform = 'versatile_thermostat';
       if (scenario === 'late unavailability') fixture.hass.states[id].state = 'unavailable';
       fixture.pending[0].resolve();
     }, scenario);
-    const verified = ['early acknowledgement', 'late acknowledgement', 'acknowledged during lookup', 'late state'].includes(scenario);
+    const verified = ['early acknowledgement', 'late acknowledgement', 'acknowledged during lookup', 'late state',
+      'restored platform', 'restored during lookup', 'restored in place', 'restored with verified device'].includes(scenario);
     expect(await phase()).toBe(verified ? 'observed' : 'uncertain');
     if (verified) await expect(card(page).getByRole('status')).toContainText('Setting observed');
     expect(await calls(page)).toEqual([{ domain:'climate', service:'set_hvac_mode', payload:{ entity_id:'climate.fixture_thermostat', hvac_mode:'off' } }]);
+    if (scenario === 'early acknowledgement') {
+      await page.evaluate(() => {
+        const id = fixture.config.entity;
+        fixture.hass.entities[id] = { ...window.verifiedLyric, config_entry_id:'other' };
+        fixture.refresh();
+      });
+      expect(await page.evaluate(() => fixture.cards[0]._coordinator.presentationStatus.phase)).toBe('idle');
+    }
+    if (scenario === 'restored platform') {
+      await selector.selectOption('heat');
+      await page.evaluate(() => {
+        fixture.hass.states[fixture.config.entity].attributes.supported_features ^= 2;
+        fixture.apply(fixture.calls[1]);
+        fixture.pending[1].resolve();
+      });
+      expect(await phase()).toBe('observed');
+      expect((await calls(page)).map(call => call.payload.hvac_mode)).toEqual(['off', 'heat']);
+    }
   });
+}
+
+async function partialLyricRange(page, mode) {
+  await lyricState(page, mode);
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.states[id].attributes.supported_features = 2;
+    fixture.hass.entities[id] = { entity_id: id };
+    fixture.refresh();
+  });
+  await expect.poll(() => page.evaluate(() => fixture.cards[0]._identity?.platform)).toBe('lyric');
+  expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+}
+
+for (const mode of ['heat', 'cool']) {
+  test(`Lyric range-only replacement in ${mode} can be rechecked from the overview without registry events`, async ({ page }) => {
+    await partialLyricRange(page, mode);
+    await page.evaluate(() => {
+      window.reads = 0;
+      fixture.hass.callWS = async ({ entity_id }) => { window.reads++; return { entity_id, platform: 'generic_thermostat' }; };
+      fixture.refresh();
+    });
+    expect(await page.evaluate(() => window.reads)).toBe(0);
+    const dialog = await overview(page);
+    await dialog.press('Escape');
+    await expect(increase(page, 'target_temp_low')).toBeEnabled();
+    expect(await page.evaluate(() => window.reads)).toBe(1);
+    expect(await calls(page)).toEqual([]);
+    await increase(page, 'target_temp_low').click();
+    expect(await calls(page)).toEqual([{ domain:'climate', service:'set_temperature',
+      payload:{ entity_id:'climate.fixture_thermostat', target_temp_low:19.5, target_temp_high:24 } }]);
+  });
+}
+
+test('Lyric range-only registry events retire stale reads, ignore unrelated updates and stop on detach', async ({ page }) => {
+  await page.evaluate(() => {
+    fixture.hass.connection.subscribeEvents = async (listener, type) => {
+      if (type !== 'entity_registry_updated') throw Error('Unexpected subscription');
+      window.notifyRegistry = listener;
+      return () => { window.stopped = true; };
+    };
+  });
+  await partialLyricRange(page, 'heat');
+  await page.evaluate(() => {
+    const entity_id = fixture.config.entity;
+    window.lookups = [];
+    fixture.hass.callWS = () => new Promise(resolve => window.lookups.push(resolve));
+    window.notifyRegistry({ data: { action:'update', entity_id:'sensor.unrelated' } });
+    fixture.hass.states[entity_id].attributes.current_temperature++;
+    fixture.refresh();
+  });
+  expect(await page.evaluate(() => window.lookups.length)).toBe(0);
+  await page.evaluate(() => {
+    const entity_id = fixture.config.entity;
+    window.notifyRegistry({ data: { action:'remove', entity_id } });
+    window.notifyRegistry({ data: { action:'create', entity_id } });
+    window.lookups[0]({ entity_id, platform:'generic_thermostat' });
+  });
+  expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+  await page.evaluate(() => window.lookups[1]({ entity_id:fixture.config.entity, platform:'generic_thermostat' }));
+  await expect(increase(page,'target_temp_low')).toBeEnabled();
+  await page.evaluate(() => {
+    fixture.cards[0].remove();
+    window.notifyRegistry({ data: { action:'update', entity_id:fixture.config.entity } });
+  });
+  expect(await page.evaluate(() => [window.stopped,window.lookups.length])).toEqual([true,2]);
+  expect(await calls(page)).toEqual([]);
+});
+
+test('Lyric range-only registry notifications respect exhausted retries and cannot revive an old session', async ({ page }) => {
+  await page.evaluate(() => {
+    fixture.hass.connection.subscribeEvents = async fn => { window.notifyRegistry = fn; return () => {}; };
+  });
+  await partialLyricRange(page, 'cool');
+  const result = await page.evaluate(async () => {
+    const id = fixture.config.entity;
+    const notify = window.notifyRegistry;
+    const event = { data: { action: 'update', entity_id: id } };
+    const pending = [];
+    fixture.hass.callWS = () => new Promise(resolve => pending.push(resolve));
+    for (let i = 0; i < 6; i++) notify(event);
+    pending.forEach(resolve => resolve({ entity_id: id, platform: 'generic_thermostat' }));
+    await Promise.resolve();
+    const paused = !fixture.cards[0].model().ready;
+    fixture.hass.connection.socket = {};
+    fixture.refresh();
+    notify(event);
+    return { paused, reads: pending.length };
+  });
+  expect(result).toEqual({ paused: true, reads: 4 });
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const change of ['remove event', 'row disappeared', 'range support lost']) {
+  test(`Lyric range lookup cannot restore controls after ${change}`, async ({ page }) => {
+    await page.evaluate(() => {
+      fixture.hass.connection.subscribeEvents = async fn => { window.notifyRegistry = fn; return () => {}; };
+    });
+    await partialLyricRange(page, 'heat');
+    await page.evaluate(change => {
+      const entity_id = fixture.config.entity;
+      const row = fixture.hass.entities[entity_id];
+      const attrs = fixture.hass.states[entity_id].attributes;
+      window.reads = [];
+      fixture.hass.callWS = () => new Promise(resolve => window.reads.push(resolve));
+      window.notifyRegistry({ data: { action:'update', entity_id } });
+      if (change === 'range support lost') attrs.supported_features = 1;
+      else delete fixture.hass.entities[entity_id];
+      if (change === 'remove event') window.notifyRegistry({ data: { action:'remove', entity_id } });
+      else fixture.refresh();
+      attrs.supported_features = 2;
+      fixture.hass.entities[entity_id] = row;
+      fixture.refresh();
+      window.reads[0]({ entity_id, platform:'generic_thermostat' });
+    }, change);
+    await page.evaluate(() => fixture.cards[0]._temperature(20, 'target_temp_low'));
+    expect(await calls(page)).toEqual([]);
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+  });
+}
+
+test('Lyric range-only overview keeps an observed mode on a matching registry response', async ({ page }) => {
+  await partialLyricRange(page, 'heat');
+  await expand(page);
+  const selector = card(page).locator('[data-choice="hvac_mode"]');
+  await selector.selectOption('cool');
+  const status = () => page.evaluate(() => fixture.cards[0]._coordinator.presentationStatus.phase);
+  await expect.poll(status).toBe('observed');
+  const dialog = await overview(page);
+  expect(await status()).toBe('observed');
+  await expect(dialog).toContainText('Setting observed');
+  expect(await calls(page)).toHaveLength(1);
+});
+
+for (const replacement of ['lyric', 'versatile_thermostat']) {
+  for (const gap of ['removed row', 'restored platform', 'target support']) {
+    test(`Lyric range recovery cannot grant an edit to a subsequent ${replacement} after ${gap}`, async ({ page }) => {
+      await partialLyricRange(page, 'heat');
+      await page.evaluate(() => {
+        fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform:'generic_thermostat' });
+      });
+      const dialog = await overview(page);
+      await dialog.press('Escape');
+      await expect(increase(page,'target_temp_low')).toBeEnabled();
+      await page.evaluate(async ({ replacement, gap }) => {
+        const entity_id = fixture.config.entity;
+        const attrs = fixture.hass.states[entity_id].attributes;
+        if (gap === 'removed row') delete fixture.hass.entities[entity_id];
+        if (gap === 'restored platform') fixture.hass.entities[entity_id].platform = 'generic_thermostat';
+        if (gap === 'target support') attrs.supported_features = 1;
+        fixture.refresh();
+        await Promise.resolve();
+        fixture.hass.callWS = async () => ({ entity_id, platform:replacement });
+        attrs.supported_features = 2;
+        if (gap !== 'target support') fixture.hass.entities[entity_id] = { entity_id, id:'new' };
+        await fixture.cards[0]._temperature(20,'target_temp_low');
+        fixture.refresh();
+      },{replacement,gap});
+      await page.evaluate(() => fixture.cards[0]._temperature(20,'target_temp_low'));
+      expect(await calls(page)).toEqual([]);
+      expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    });
+  }
 }
 
 test('an omitted Lyric platform blocks explicit fallback on failed, mismatched and stale reads', async ({ page }) => {
