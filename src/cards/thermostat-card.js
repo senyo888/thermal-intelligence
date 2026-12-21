@@ -59,7 +59,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // unknown after reconnect, or provisional while the first read is pending.
     this._requiredIdentities = new Map();
     this._open = false; this._activeTarget = 'temperature'; this._registryStatus = 'idle';
-    this._coordinator = new CommandCoordinator({ onChange: status => {
+    this._coordinator = new CommandCoordinator({ refreshLyric: () => this._refreshLyricOnReply(), onChange: status => {
       this._manualFeedback=null;
       if(status.phase==='observed'&&status.service==='set_temperature') {
         const current=buildModel(this._hass??{},this.config,this._identity);
@@ -143,6 +143,17 @@ export class ThermalIntelligenceCard extends HTMLElement {
         temperatureKey: trackTemperature ? temperatureKey(model) : null, lockReady: capability.allowed, mapped } });
     this._checkLockIntent(capability);
     this._checkMappedIntent(mapped);
+  }
+  _refreshLyricOnReply() {
+    // The service response can arrive after an in-place change to the row
+    // but before the next hass assignment. Use the normal verification path.
+    if (this._registryStatus !== 'verified' || this._identity?.platform !== 'lyric'
+        || !this.isConnected || !this._sameSession(this._identityContext, this._session())) return;
+    const partial = partialRegistryKey(this._hass, this.config.entity);
+    if (partial && partial !== this._identity.partialKey) {
+      this._refreshIdentity();
+      this._updateContext();
+    }
   }
   _checkingTargets() {
     const check = this._lyricTargetCheck, entity = this.config.entity;
@@ -282,8 +293,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
       // remain eligible even when climate evidence cannot be carried forward.
       this._lookupPartialKey = partial;
       this._lookupRange = this._partialRange();
-      if (check.climateIdentity && sameLyricIds(check.climateIdentity.visible, cached)) {
-        check.climateIdentity.key = partial;
+      const proof = check.climateIdentity;
+      if (proof && sameLyricIds(proof.visible, cached, proof.verified)) {
+        proof.visible = registryIds(cached);
+        proof.key = partial;
       } else check.climateIdentity = null;
     } else if (platform) {
       this._invalidateIdentity(platform);
@@ -346,12 +359,13 @@ export class ThermalIntelligenceCard extends HTMLElement {
           }
         }
         if (!partial || (partial === this._identity.partialKey && !recheckRange)) return;
-        // The mapped registry independently retires a changed anchor or switch.
-        checkingTargets = this._identity.partialKey !== null;
-        // Keep climate evidence only for the same independently verified thermostat.
-        if (checkingTargets && sameLyricIds(this._identity.visibleIds, cached)) {
+        // Losing only the platform label also needs a read. Retain observation
+        // of a dispatched request while that read verifies the same IDs.
+        if (sameLyricIds(this._identity.visibleIds, cached, this._identity.verifiedIds)) {
           climateIdentity = { visible: registryIds(cached), verified: this._identity.verifiedIds, key: partial };
         }
+        // A mapped switch can independently retain its own observation proof.
+        checkingTargets = !!climateIdentity || this._identity.partialKey !== null;
       }
       this._registryStatus = 'unavailable';
       this._invalidateIdentity(conflict ? validCache : null);
@@ -442,9 +456,12 @@ export class ThermalIntelligenceCard extends HTMLElement {
         throw new Error('Registry evidence changed during lookup');
       }
       // Check the snapshot again before accepting a reply. In-place changes
-      // can reach the card without a hass update. Optional IDs may be absent.
+      // can reach the card without a hass update. A Lyric reply must
+      // account for a real device ID seen during the check.
       const latest = partialRegistryKey(this._hass, entity);
-      if ((this._lookupRange && !latest && !this._checkingTargets())
+      const missingDevice = entry.platform === 'lyric' && !Object.hasOwn(entry, 'device_id')
+        && (this._lookupIds.device_id != null || current?.device_id != null);
+      if (missingDevice || (this._lookupRange && !latest && !this._checkingTargets())
           || (latest && latest !== partial) || registryIdsConflict(this._lookupIds, current)
           || registryIdsConflict(this._lookupIds, entry) || registryIdsConflict(current, entry)) {
         this._invalidateIdentity(expected?.platform ?? null, expected);

@@ -437,6 +437,26 @@ test('Lyric range display requires verified identity, a null single target and t
   }
 });
 
+test('a first Lyric device ID needs evidence even if no device field was cached', () => {
+  const row = { ...lyric, config_entry_id: 'entry' };
+  const h = { ...fixture({ temperature: 20 }), entities: { [entity]: row } };
+  const ids = { config_entry_id: 'entry' };
+  const identity = { ...lyric, verifiedIds: { ...ids }, visibleIds: { ...ids } };
+  for (const adapter of ['standard', 'auto']) {
+    delete row.device_id;
+    assert.equal(buildModel(h, { entity, adapter }, identity).canSet, true);
+    row.device_id = null;
+    assert.equal(buildModel(h, { entity, adapter }, identity).canSet, true);
+    row.device_id = 'new';
+    const model = buildModel(h, { entity, adapter }, identity);
+    assert.equal(model.ready, false);
+    assert.equal(model.choices.some(choice => choice.enabled), false);
+    assert.throws(() => targetPayload(model, 'temperature', 21));
+  }
+  identity.verifiedIds.device_id = 'new';
+  assert.equal(buildModel(h, config, identity).canSet, true);
+});
+
 test('a conflicting complete Lyric row blocks edits before a new registry read', () => {
   const verified = { ...lyric, device_id: 'original' };
   const h = { ...fixture({ temperature: 20 }), entities: { [entity]: { ...verified } } };

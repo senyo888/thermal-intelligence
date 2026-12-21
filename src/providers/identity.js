@@ -37,7 +37,12 @@ export function lyricIdentityConflict(identity, entry) {
   // that was absent all along. A partial row can also contradict the old ID.
   if (identity.visibleIds?.device_id != null && !own(entry, 'device_id')) return true;
   if (!entry) return false;
-  return entry.entity_id !== identity.entity_id || registryIdsConflict(identity.verifiedIds ?? identity, entry)
+  const verified = identity.verifiedIds ?? identity;
+  // A cached row may omit device_id entirely. A new device cannot vouch
+  // for itself just because there was no shared field to compare.
+  if (own(entry, 'device_id') && entry.device_id != null
+      && verified.device_id == null && identity.visibleIds?.device_id == null) return true;
+  return entry.entity_id !== identity.entity_id || registryIdsConflict(verified, entry)
     || registryIdsConflict(identity.visibleIds, entry);
 }
 

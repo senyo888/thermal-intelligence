@@ -716,6 +716,49 @@ for (const scenario of ['new snapshot', 'early acknowledgement', 'no usable date
   });
 }
 
+for (const recovery of ['no refresh', 'same object', 'new snapshot', 'timestamp', 'baseline']) {
+  test(`Lyric timestamp-free contradiction before acknowledgement with ${recovery}`, async () => {
+    const f = setup();
+    const untimed = temperature => state(temperature, 0, { last_updated: undefined });
+    const baseline = f.hass.states[ENTITY] = untimed(19);
+    f.coordinator.updateContext({ hass: f.hass, entity: ENTITY, preview: false,
+      model: { ready: true, temperatureKey: 'single', lyricIdentity: { platform: 'lyric', entity_id: ENTITY } } });
+    const result = f.request();
+    const report = f.hass.states[ENTITY] = untimed(21);
+    f.coordinator.observe(report);
+    report.attributes.temperature = 18;
+    f.coordinator.observe(report);
+    const restored = recovery === 'new snapshot' ? untimed(21) : recovery === 'baseline' ? baseline : report;
+    restored.attributes.temperature = 21;
+    if (recovery === 'timestamp') restored.last_updated = state(21, 5).last_updated;
+    f.hass.states[ENTITY] = restored;
+    if (recovery !== 'no refresh') f.coordinator.observe(restored);
+    f.transport.resolve();
+    await tick();
+    f.timeout();
+    assert.equal((await result).phase, ['new snapshot', 'timestamp'].includes(recovery) ? 'observed' : 'uncertain');
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+for (const change of ['retired', 'failure']) {
+  test(`Lyric reply cannot confirm a request after a registry refresh ends in ${change}`, async () => {
+    const f = setup({ refreshLyric() {
+      if (change === 'failure') throw Error('Unavailable');
+      f.coordinator.cancel();
+    } });
+    f.coordinator.updateContext({ hass: f.hass, entity: ENTITY, preview: false,
+      model: { ready: true, temperatureKey: 'single', lyricIdentity: { platform: 'lyric', entity_id: ENTITY } } });
+    const result = f.request();
+    f.hass.states[ENTITY] = state(21, 1);
+    f.coordinator.observe(f.hass.states[ENTITY]);
+    f.transport.resolve();
+    assert.equal((await result).phase, 'uncertain');
+    assert.equal(f.coordinator.status.phase, 'uncertain');
+    assert.equal(f.calls.length, 1);
+  });
+}
+
 test('Lyric temperature verification holds only the original dispatched request until fresh proof', async () => {
   const f = setup();
   const context = { hass:f.hass, entity:ENTITY, preview:false };

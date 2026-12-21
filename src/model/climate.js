@@ -30,8 +30,15 @@ function lyricObservationIds(row) {
   return ids;
 }
 
-export function sameLyricIds(left, right) {
-  return JSON.stringify(lyricObservationIds(left)) === JSON.stringify(lyricObservationIds(right));
+export function sameLyricIds(left, right, verified = null) {
+  const prior = lyricObservationIds(left);
+  const current = lyricObservationIds(right);
+  // A sparse frontend row can gain the device already proved by the registry.
+  // Never use that exception to compare two independent registry replies.
+  if (!own(prior, 'device_id') && current.device_id != null && current.device_id === verified?.device_id) {
+    delete current.device_id;
+  }
+  return JSON.stringify(prior) === JSON.stringify(current);
 }
 
 // A partial row still needs the checked target capabilities. Once the Lyric

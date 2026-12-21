@@ -138,13 +138,14 @@ const IDLE_STATUS = makeStatus('idle', '');
 /** Explicit climate, VT lock and mapped switch requests; observation never dispatches. */
 export class CommandCoordinator {
   constructor({
-    onChange = () => {}, timeoutMs = 10000,
+    onChange = () => {}, refreshLyric, timeoutMs = 10000,
     setTimer = (callback, delay) => globalThis.setTimeout(callback, delay),
     clearTimer = id => globalThis.clearTimeout(id),
   } = {}) {
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 60000) throw RangeError("Invalid request timeout.");
     if (typeof setTimer !== "function" || typeof clearTimer !== "function") throw TypeError("Invalid timer functions.");
     this._onChange = typeof onChange === "function" ? onChange : () => {};
+    this._refreshLyric = refreshLyric;
     this._timeoutMs = timeoutMs;
     this._setTimer = setTimer;
     this._clearTimer = clearTimer;
@@ -521,6 +522,15 @@ export class CommandCoordinator {
       this._finish(job, "failed", "The service call failed; its effect is unknown. Check the current setting.");
       return;
     }
+    if (trackingLyric(job) && (job.service === 'set_temperature' || job.service === 'set_hvac_mode')) {
+      // Refreshing the captured context can retire this job or start a
+      // registry check. Neither outcome can grant a new request.
+      try { this._refreshLyric?.(); } catch {
+        this._retire(job, 'Thermostat identity could not be checked.');
+        return;
+      }
+      if (this._job !== job || this._expireIfDue(job)) return;
+    }
     job.accepted = true;
     if (job.kind === 'mapped') {
       // Reconcile the current target before completing from a pre-acknowledgement match.
@@ -560,7 +570,16 @@ export class CommandCoordinator {
       return this.status;
     }
     if (job.kind !== 'mapped' && state === job.lastObservation
-        && !(trackingLyric(job) && nextTimestamp !== null && nextTimestamp > job.lastTimestamp)) return this.status;
+        && !(trackingLyric(job) && nextTimestamp !== null && nextTimestamp > job.lastTimestamp)) {
+      // A reused, untimed object can contradict a match, never establish
+      // a new one. Restoring its value still needs a distinct report.
+      if (trackingLyric(job) && job.observedMatch && job.lastTimestamp === null && nextTimestamp === null
+          && !matches(state, job.service, job.values, job.kind)) {
+        job.observedMatch = false;
+        if (!job.accepted) this._publish("pending", "Requesting the selected setting…", job);
+      }
+      return this.status;
+    }
     if (job.kind === 'mapped' && (job.baselineTimestamp === null || nextTimestamp === null)) {
       job.observedMatch = false;
       return this.status;
@@ -580,7 +599,8 @@ export class CommandCoordinator {
     }
     job.lastObservation = state;
     if (nextTimestamp !== null) job.lastTimestamp = nextTimestamp;
-    job.observedMatch = matches(state, job.service, job.values, job.kind);
+    const reusedBaseline = trackingLyric(job) && nextTimestamp === null && state === job.baseline;
+    job.observedMatch = !reusedBaseline && matches(state, job.service, job.values, job.kind);
     if (awaitingLyricProof(this._context, job)) return this.status;
     if (job.accepted && job.observedMatch) {
       this._finishObserved(job);
@@ -606,6 +626,7 @@ export class CommandCoordinator {
     if (this._job) this._retire(this._job, "The card was detached; the request outcome is uncertain.");
     this._presentationStatus = IDLE_STATUS;
     this._onChange = () => {};
+    this._refreshLyric = null;
     this._context = null;
   }
 }

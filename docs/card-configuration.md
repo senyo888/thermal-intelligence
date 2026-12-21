@@ -202,9 +202,9 @@ You can still adjust a normal single target in Heat or Cool. When Lyric reports 
 
 If a thermostat using the standard climate adapter changes to or from Lyric under the same entity ID, the card discards unfinished edits and checks the registry again. Controls stay paused until Home Assistant confirms the integration, even if you select the Standard adapter or the conflicting entry disappears. After a card edit or reconnect, a known Lyric thermostat also needs a fresh registry check. Once controls return, start a new adjustment.
 
-If Home Assistant assigns a different device to the same Lyric entity, the card pauses controls and checks the new device. Its readings cannot confirm a request sent to the previous thermostat. Check the current setting before making another adjustment.
+When a device ID first appears or changes on a Lyric thermostat, TI pauses controls until it can verify the device. If Home Assistant has already verified that ID, its appearance alone does not end tracking. A missing integration name can still require another check. A new device cannot confirm a request sent to the previous thermostat. Check the current setting before making another adjustment.
 
-If Home Assistant lists a Lyric thermostat without naming the integration, the card checks the registry again. A confirmed replacement can then use its own temperature controls without a reconnect.
+If the integration name disappears, TI pauses controls and checks the registry again. A request already sent can still be confirmed if the same thermostat is verified in time. A confirmed replacement can then use its own temperature controls without a reconnect.
 
 In the development build, each thermostat registry check waits up to ten seconds. If it times out, controls stay paused until a fresh check confirms the thermostat. The card ignores late replies. If a device identifier changes or Home Assistant restores a missing integration name during reconnect, TI checks the latest entry once the earlier check finishes or times out. The discarded result does not count as a failed check. After three failed checks, reconnect to try again.
 

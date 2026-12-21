@@ -1080,6 +1080,197 @@ for (const change of ['none', 'same timestamp', 'untimed match', 'untimed contra
   });
 }
 
+async function cachedLyric(page, { device = true, untimed = false } = {}) {
+  await page.evaluate(({ device, untimed }) => {
+    const entity_id = fixture.config.entity;
+    const row = { entity_id, platform: 'lyric', config_entry_id: 'entry' };
+    if (device) row.device_id = 'first';
+    if (untimed) {
+      delete fixture.hass.states[entity_id].last_updated;
+      delete fixture.hass.states[entity_id].last_changed;
+    }
+    // Mount with the frontend row already present, before any registry lookup.
+    fixture.cards.pop().remove();
+    fixture.hass.entities = { [entity_id]: row };
+    fixture.behavior = 'pending';
+    window.reads = [];
+    fixture.hass.callWS = () => new Promise((resolve, reject) => window.reads.push({ resolve, reject }));
+    fixture.addCard();
+  }, { device, untimed });
+  await expect(increase(page)).toBeEnabled();
+  expect(await page.evaluate(() => window.reads.length)).toBe(0);
+}
+
+for (const scenario of ['early acknowledgement', 'late acknowledgement', 'before refresh', 'partial row',
+  'failed read', 'conflicting reply', 'incomplete reply', 'still absent']) {
+  test(`Lyric cached row first device ID with ${scenario}`, async ({ page }) => {
+    await cachedLyric(page, { device: false });
+    await increase(page).click();
+    if (scenario === 'early acknowledgement') await page.evaluate(() => fixture.pending[0].resolve());
+    await page.evaluate(scenario => {
+      const row = fixture.hass.entities[fixture.config.entity];
+      if (scenario === 'before refresh') fixture.apply(fixture.calls[0]);
+      row.device_id = scenario === 'still absent' ? null : 'new';
+      if (scenario === 'partial row') delete row.platform;
+      if (scenario !== 'before refresh') fixture.apply(fixture.calls[0]);
+    }, scenario);
+    if (scenario !== 'early acknowledgement') await page.evaluate(() => fixture.pending[0].resolve());
+    const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+    if (scenario === 'still absent') {
+      expect(await phase()).toBe('observed');
+      expect(await page.evaluate(() => window.reads.length)).toBe(0);
+    } else {
+      expect(await phase()).toBe('uncertain');
+      if (scenario === 'before refresh') await page.evaluate(() => fixture.refresh());
+      await expect(increase(page)).toBeDisabled();
+      expect(await page.evaluate(() => window.reads.length)).toBe(1);
+      await page.evaluate(scenario => {
+        if (scenario === 'failed read') window.reads[0].reject(Error('Unavailable'));
+        else {
+          const reply = { ...fixture.hass.entities[fixture.config.entity], platform: 'lyric' };
+          if (scenario === 'conflicting reply') reply.device_id = 'other';
+          if (scenario === 'incomplete reply') delete reply.device_id;
+          window.reads[0].resolve(reply);
+        }
+      }, scenario);
+      if (['failed read', 'conflicting reply', 'incomplete reply'].includes(scenario)) {
+        await expect(increase(page)).toBeDisabled();
+      } else await expect(increase(page)).toBeEnabled();
+      expect(await phase()).toBe('uncertain');
+    }
+    expect(await calls(page)).toHaveLength(1);
+  });
+}
+
+for (const scenario of ['early acknowledgement', 'late acknowledgement', 'mode', 'label restored',
+  'different device', 'changed entry', 'new identifier', 'lookup failure', 'expired', 'changed session']) {
+  test(`Lyric first platform omission during a request with ${scenario}`, async ({ page }) => {
+    await page.clock.install();
+    await cachedLyric(page);
+    const mode = scenario === 'mode';
+    if (mode) {
+      await expand(page);
+      await card(page).locator('[data-choice="hvac_mode"]').selectOption('off');
+    } else await increase(page).click();
+    const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+    if (scenario === 'early acknowledgement') await page.evaluate(() => fixture.pending[0].resolve());
+    if (scenario === 'expired') await page.clock.runFor(5000);
+    await page.evaluate(() => {
+      const row = fixture.hass.entities[fixture.config.entity];
+      delete row.platform;
+      fixture.refresh();
+      fixture.apply(fixture.calls[0]);
+    });
+    expect(await phase()).toBe(scenario === 'early acknowledgement' ? 'accepted' : 'pending');
+    await expect(increase(page)).toBeDisabled();
+    if (scenario === 'expired') await page.clock.runFor(5001);
+    await page.evaluate(scenario => {
+      const row = fixture.hass.entities[fixture.config.entity];
+      const reply = { ...row, platform: 'lyric' };
+      if (scenario === 'label restored') row.platform = 'lyric';
+      if (scenario === 'changed entry') row.config_entry_id = 'other';
+      if (scenario === 'new identifier') reply.unique_id = 'new';
+      if (scenario === 'different device') reply.device_id = 'other';
+      if (scenario === 'changed session') fixture.hass.connection.socket = {};
+      fixture.refresh();
+      if (scenario === 'lookup failure') window.reads[0].reject(Error('Unavailable'));
+      else window.reads[0].resolve(reply);
+    }, scenario);
+    if (scenario !== 'early acknowledgement') await page.evaluate(() => fixture.pending[0].resolve());
+    const confirmed = ['early acknowledgement', 'late acknowledgement', 'mode', 'label restored'].includes(scenario);
+    expect(await phase()).toBe(confirmed ? 'observed' : 'uncertain');
+    if ((confirmed && !mode) || scenario === 'new identifier') await expect(increase(page)).toBeEnabled();
+    expect(await calls(page)).toEqual([{ domain: 'climate', service: mode ? 'set_hvac_mode' : 'set_temperature',
+      payload: { entity_id: 'climate.fixture_thermostat', ...(mode ? { hvac_mode: 'off' } : { temperature: 21.5 }) } }]);
+  });
+}
+
+for (const scenario of ['temperature', 'mode', 'untimed', 'verified device appears', 'replacement reply']) {
+  test(`Lyric registry mutation before acknowledgement with ${scenario}`, async ({ page }) => {
+    const partial = scenario === 'verified device appears';
+    if (partial) {
+      await page.evaluate(() => {
+        const entity_id = fixture.config.entity;
+        const row = { entity_id, config_entry_id: 'entry' };
+        fixture.hass.entities = { [entity_id]: row };
+        fixture.hass.connection.socket = {};
+        fixture.hass.callWS = async () => ({ ...row, platform: 'lyric', device_id: 'first' });
+        fixture.behavior = 'pending';
+        fixture.refresh();
+      });
+      await expect(increase(page)).toBeEnabled();
+      await page.evaluate(() => {
+        window.reads = [];
+        fixture.hass.callWS = () => new Promise(resolve => window.reads.push({ resolve }));
+      });
+    } else await cachedLyric(page, { untimed: scenario === 'untimed' });
+    if (scenario === 'mode') {
+      await expand(page);
+      await card(page).locator('[data-choice="hvac_mode"]').selectOption('off');
+    } else await increase(page).click();
+    await page.evaluate(scenario => {
+      const id = fixture.config.entity, row = fixture.hass.entities[id];
+      if (scenario === 'untimed') {
+        const state = fixture.hass.states[id];
+        fixture.hass.states[id] = { ...state, attributes: { ...state.attributes, temperature: 21.5 } };
+        fixture.refresh();
+      } else fixture.apply(fixture.calls[0]);
+      if (scenario === 'verified device appears') row.device_id = 'first';
+      else delete row.platform;
+      // No hass assignment between the row mutation and acknowledgement.
+      fixture.pending[0].resolve();
+    }, scenario);
+    const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+    expect(await phase()).toBe('accepted');
+    await expect(increase(page)).toBeDisabled();
+    await page.evaluate(scenario => {
+      fixture.refresh();
+      window.reads[0].resolve({ ...fixture.hass.entities[fixture.config.entity], platform: 'lyric',
+        device_id: scenario === 'replacement reply' ? 'other' : 'first' });
+    }, scenario);
+    expect(await phase()).toBe(scenario === 'replacement reply' ? 'uncertain' : 'observed');
+    expect(await page.evaluate(() => window.reads.length)).toBe(1);
+    expect(await calls(page)).toHaveLength(1);
+  });
+}
+
+for (const recovery of ['same object', 'new snapshot', 'silent change', 'reused baseline']) {
+  test(`Lyric in-place contradiction clears pending feedback before ${recovery}`, async ({ page }) => {
+    await cachedLyric(page, { untimed: true });
+    await increase(page).click();
+    const status = card(page).locator('[role="status"][data-phase]');
+    await expect(status).toHaveAttribute('data-phase', 'pending');
+    const waiting = await status.textContent();
+    await page.evaluate(() => {
+      const id = fixture.config.entity, state = fixture.hass.states[id];
+      window.originalState = state;
+      fixture.hass.states[id] = { ...state, attributes: { ...state.attributes, temperature: 21.5 } };
+      fixture.refresh();
+    });
+    await expect(status).not.toHaveText(waiting);
+    await page.evaluate(() => {
+      fixture.hass.states[fixture.config.entity].attributes.temperature = 19;
+      fixture.refresh();
+    });
+    await expect(status).toHaveText(waiting, { timeout: 2000 });
+    await page.evaluate(recovery => {
+      const id = fixture.config.entity, report = fixture.hass.states[id];
+      report.attributes.temperature = 21.5;
+      if (recovery === 'new snapshot') fixture.hass.states[id] = { ...report };
+      if (recovery === 'reused baseline') {
+        window.originalState.attributes.temperature = 21.5;
+        fixture.hass.states[id] = window.originalState;
+      }
+      if (recovery !== 'silent change') fixture.refresh();
+      fixture.cards[0].render();
+    }, recovery);
+    if (recovery !== 'new snapshot') await expect(status).toHaveText(waiting);
+    await page.evaluate(() => fixture.pending[0].resolve());
+    await expect(status).toHaveAttribute('data-phase', recovery === 'new snapshot' ? 'observed' : 'accepted');
+    expect(await calls(page)).toHaveLength(1);
+  });
+}
+
 for (const scenario of ['same device', 'changed device', 'early acknowledgement', 'report before change',
   'in-place before acknowledgement', 'partial before acknowledgement', 'lost device', 'changed entry',
   'new row', 'lookup failure', 'changed twice']) {
