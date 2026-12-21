@@ -147,10 +147,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _refreshLyricOnReply() {
     // The service response can arrive after an in-place change to the row
     // but before the next hass assignment. Use the normal verification path.
-    if (this._registryStatus !== 'verified' || this._identity?.platform !== 'lyric'
-        || !this.isConnected || !this._sameSession(this._identityContext, this._session())) return;
-    const partial = partialRegistryKey(this._hass, this.config.entity);
-    if (partial && partial !== this._identity.partialKey) {
+    if (!this.isConnected || !this._sameSession(this._identityContext, this._session())) return;
+    const entity = this.config.entity, cached = this._hass.entities?.[entity];
+    const partial = partialRegistryKey(this._hass, entity);
+    if (this._registryStatus === 'loading') {
+      // This may be the only callback that sees a temporary removal.
+      if (this._queueIdentityChange(partial, cached)) this._updateContext();
+      return;
+    }
+    if (this._registryStatus !== 'verified' || this._identity?.platform !== 'lyric') return;
+    if (lyricIdentityConflict(this._identity, cached) || (partial && partial !== this._identity.partialKey)) {
       this._refreshIdentity();
       this._updateContext();
     }
@@ -276,19 +282,26 @@ export class ThermalIntelligenceCard extends HTMLElement {
     }
     this._updateContext(); this._scheduleRender();
   }
-  _queueIdentityChange(partial, cached) {
+  _queueIdentityChange(partial, cached, reply) {
     const entity = this.config.entity;
     const changedIds = cached?.entity_id === entity && registryIdsConflict(this._lookupIds, cached);
-    const changedPartial = partial && this._lookupPartialKey && partial !== this._lookupPartialKey;
+    // A partial row can also arrive after a removal started an uncached read.
+    const changedPartial = partial && partial !== this._lookupPartialKey
+      && (this._lookupPartialKey || this._requiredIdentities.has(entity));
     // A platform change can supersede a read without changing any ID.
     // A matching Lyric label during a target-only check still uses that proof.
     const platform = registryPlatform(cached, entity);
     const changedPlatform = this._lookupPlatform
       ? partial || (platform && platform !== this._lookupPlatform)
       : this._lookupPartialKey && platform && !this._checkingTargets();
-    if (!changedIds && !changedPartial && !changedPlatform) return false;
     const check = this._lyricTargetCheck, expected = this._requiredIdentities.get(entity);
-    if (changedPartial && !changedIds && !changedPlatform && check && check.candidate === expected) {
+    // Even a temporary disappearance invalidates a Lyric reply. A provisional
+    // label alone must not prevent a fresh standard provider from recovering.
+    if (!cached && (this._lookupPlatform || this._lookupPartialKey || this._lookupRow)) this._lookupRowRemoved = true;
+    const checkingKnownRow = expected && !expected.provisional && (this._lookupPlatform === 'lyric' || this._lookupPartialKey);
+    const removed = this._lookupRowRemoved && (checkingKnownRow || reply?.platform === 'lyric');
+    if (!removed && !changedIds && !changedPartial && !changedPlatform) return false;
+    if (!removed && changedPartial && !changedIds && !changedPlatform && check && check.candidate === expected) {
       // A mapped switch has its own identity and observation gate. It may
       // remain eligible even when climate evidence cannot be carried forward.
       this._lookupPartialKey = partial;
@@ -307,10 +320,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._readAgain = true;
     return true;
   }
-  _repeatIdentityRead() {
+  _repeatIdentityRead(reply) {
     // The frontend can mutate a row before the next hass assignment.
     const entity = this.config.entity;
-    this._queueIdentityChange(partialRegistryKey(this._hass, entity), this._hass.entities?.[entity]);
+    this._queueIdentityChange(partialRegistryKey(this._hass, entity), this._hass.entities?.[entity], reply);
     if (!this._readAgain) return false;
     // Keep a switch-only check distinct from a verified climate observation.
     const continuation = this._checkingTargets() ? this._lyricTargetCheck : null;
@@ -351,7 +364,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
           this._identity.partialKey = null;
           // Remember IDs supplied later by the frontend, without replacing
           // independent registry evidence or forgetting omitted fields.
-          if (validCache === 'lyric') Object.assign(this._identity.visibleIds, registryIds(cached));
+          if (validCache === 'lyric') Object.assign(this._identity.visibleIds ??= {}, registryIds(cached));
           const proof = this._identity.climateProof;
           if (proof && !matchesLyricIdentity(hass, entity, proof)) {
             this._identity.climateProof = null;
@@ -422,6 +435,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       return row?.entity_id === entity && row.platform === 'versatile_thermostat' ? row : null;
     };
     this._lookupRow = null;
+    this._lookupRowRemoved = false;
     this._lookupPlatform = validCache;
     this._lookupPartialKey = climateIdentity?.key ?? partial;
     this._lookupRange = this._partialRange();
@@ -439,7 +453,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       });
       const entry = await Promise.race([request, deadline]);
       if (token !== this._identityToken || !this._sameSession(session, this._session()) || this.config.entity !== entity) return;
-      if (this._repeatIdentityRead()) return;
+      if (this._repeatIdentityRead(entry)) return;
       // A late response can win the race in a throttled browser tab.
       if (entry === REGISTRY_TIMEOUT || Date.now() >= expiresAt) throw REGISTRY_TIMEOUT;
       if (entry?.entity_id !== entity || typeof entry.platform !== 'string' || !entry.platform.trim()) throw new Error('Invalid identity');
@@ -521,7 +535,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
     else this._requiredIdentities.delete(entry.entity_id);
     this._identity = { entity_id: entry.entity_id, platform: entry.platform, device_id:entry.device_id };
     this._identity.verifiedIds = registryIds(entry);
-    this._identity.visibleIds = registryIds(this._hass.entities?.[entry.entity_id]);
+    const visible = this._hass.entities?.[entry.entity_id];
+    this._identity.visibleIds = visible ? registryIds(visible) : null;
     if (entry.platform === 'lyric') {
       // Restoring the same platform label does not replace an independently
       // verified thermostat. Keep its evidence separate from the read trigger.

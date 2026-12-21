@@ -81,11 +81,14 @@ function usable(value, kind = 'climate', observing = null) {
     && value.connection !== null && typeof value.connection === "object";
 }
 
-function sameContext(a, b, kind = 'climate', observing = null) {
-  return usable(a, kind) && usable(b, kind, observing)
-    && a.entity === b.entity && a.user === b.user
+function sameSessionAndTarget(a, b) {
+  return a.entity === b.entity && a.user === b.user
     && a.connection === b.connection && a.socket === b.socket
-    && a.contextKey === b.contextKey
+    && a.contextKey === b.contextKey;
+}
+
+function sameContext(a, b, kind = 'climate', observing = null) {
+  return usable(a, kind) && usable(b, kind, observing) && sameSessionAndTarget(a, b)
     && (kind !== 'mapped' || (a.mapped?.entity === b.mapped?.entity && a.mapped?.identityKey === b.mapped?.identityKey));
 }
 
@@ -508,9 +511,21 @@ export class CommandCoordinator {
   _transportSettled(job, accepted) {
     if (this._flight === job) this._flight = null;
     if (this._disposed) return;
+    const retired = this._job !== job;
+    if (!retired && trackingLyric(job)) this._expireIfDue(job);
+    // A registry read can outlive the command. Even a late reply may be
+    // the only update that reveals a missing row in the original session.
+    const current = this._context;
+    if (trackingLyric(job) && current && sameSessionAndTarget(job.context, current)
+        && (this._job === job || !current.hass?.entities?.[job.target])) {
+      try { this._refreshLyric?.(); } catch {
+        this._retire(job, 'Thermostat identity could not be checked.');
+      }
+    }
     if (this._job !== job) {
-      // Releasing the local busy gate is not a new outcome for a retired request.
-      this._notify();
+      // A job retired above already notified listeners. An earlier retirement
+      // still needs to release the local busy gate without changing its outcome.
+      if (retired) this._notify();
       return;
     }
     if (this._expireIfDue(job)) return;
@@ -521,15 +536,6 @@ export class CommandCoordinator {
     if (!accepted) {
       this._finish(job, "failed", "The service call failed; its effect is unknown. Check the current setting.");
       return;
-    }
-    if (trackingLyric(job) && (job.service === 'set_temperature' || job.service === 'set_hvac_mode')) {
-      // Refreshing the captured context can retire this job or start a
-      // registry check. Neither outcome can grant a new request.
-      try { this._refreshLyric?.(); } catch {
-        this._retire(job, 'Thermostat identity could not be checked.');
-        return;
-      }
-      if (this._job !== job || this._expireIfDue(job)) return;
     }
     job.accepted = true;
     if (job.kind === 'mapped') {

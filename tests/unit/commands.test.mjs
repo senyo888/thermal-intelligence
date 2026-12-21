@@ -716,6 +716,55 @@ for (const scenario of ['new snapshot', 'early acknowledgement', 'no usable date
   });
 }
 
+for (const change of ['same context', 'new entity', 'new socket', 'new configuration', 'new user']) {
+  test(`expired Lyric request cannot affect another registry context after ${change}`, async () => {
+    let checks = 0;
+    const f = setup({ refreshLyric() { checks++; } });
+    const model = { ready: true, temperatureKey: 'single',
+      lyricIdentity: { entity_id: ENTITY, platform: 'lyric', visibleIds: {} } };
+    f.hass.entities = { [ENTITY]: { entity_id: ENTITY, platform: 'lyric' } };
+    const current = { hass: f.hass, entity: ENTITY, preview: false, model };
+    f.coordinator.updateContext(current);
+    const result = f.request();
+    f.timeout();
+    const expired = await result;
+    assert.equal(expired.phase, 'uncertain');
+    if (change === 'new entity') current.entity = 'climate.other';
+    if (change === 'new configuration') current.contextKey = 2;
+    if (change === 'new socket') f.hass.connection.socket = {};
+    if (change === 'new user') f.hass.user = { id: 'another-user' };
+    f.coordinator.updateContext(current);
+    delete f.hass.entities[ENTITY];
+    f.transport.resolve();
+    await tick();
+    assert.equal(checks, change === 'same context' ? 1 : 0);
+    assert.equal(f.coordinator.status, expired);
+    assert.equal(f.coordinator.busy, false);
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+for (const order of ['report first', 'acknowledgement first', 'never cached']) {
+  test(`Lyric request across frontend row removal with ${order}`, async () => {
+    const f = setup();
+    const identity = { entity_id: ENTITY, platform: 'lyric', visibleIds: order === 'never cached' ? null : {} };
+    f.hass.entities = order === 'never cached' ? {} : { [ENTITY]: { entity_id: ENTITY, platform: 'lyric' } };
+    f.coordinator.updateContext({ hass: f.hass, entity: ENTITY, preview: false,
+      model: { ready: true, temperatureKey: 'single', lyricIdentity: identity } });
+    const result = f.request();
+    const report = () => f.coordinator.observe(f.hass.states[ENTITY] = state(21, 1));
+    if (order === 'report first') report();
+    else { f.transport.resolve(); await tick(); }
+    delete f.hass.entities[ENTITY];
+    if (order === 'report first') f.transport.resolve();
+    else report();
+    await tick();
+    assert.equal(f.coordinator.status.phase, order === 'never cached' ? 'observed' : 'uncertain');
+    assert.equal((await result).phase, f.coordinator.status.phase);
+    assert.equal(f.calls.length, 1);
+  });
+}
+
 for (const recovery of ['no refresh', 'same object', 'new snapshot', 'timestamp', 'baseline']) {
   test(`Lyric timestamp-free contradiction before acknowledgement with ${recovery}`, async () => {
     const f = setup();

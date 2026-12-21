@@ -204,6 +204,8 @@ If a thermostat using the standard climate adapter changes to or from Lyric unde
 
 When a device ID first appears or changes on a Lyric thermostat, TI pauses controls until it can verify the device. If Home Assistant has already verified that ID, its appearance alone does not end tracking. A missing integration name can still require another check. A new device cannot confirm a request sent to the previous thermostat. Check the current setting before making another adjustment.
 
+If the entire registry entry disappears from the dashboard, TI cancels unfinished edits and pauses controls for a fresh check. An earlier request stays uncertain even if the target later matches. Check the current setting before trying again. TI can still use a thermostat that Home Assistant verifies directly when the dashboard has no cached entry.
+
 If the integration name disappears, TI pauses controls and checks the registry again. A request already sent can still be confirmed if the same thermostat is verified in time. A confirmed replacement can then use its own temperature controls without a reconnect.
 
 In the development build, each thermostat registry check waits up to ten seconds. If it times out, controls stay paused until a fresh check confirms the thermostat. The card ignores late replies. If a device identifier changes or Home Assistant restores a missing integration name during reconnect, TI checks the latest entry once the earlier check finishes or times out. The discarded result does not count as a failed check. After three failed checks, reconnect to try again.

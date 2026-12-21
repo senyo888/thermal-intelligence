@@ -36,7 +36,9 @@ export function lyricIdentityConflict(identity, entry) {
   // Losing a previously visible device is different from an optional ID
   // that was absent all along. A partial row can also contradict the old ID.
   if (identity.visibleIds?.device_id != null && !own(entry, 'device_id')) return true;
-  if (!entry) return false;
+  // An empty ID snapshot still represents a row the card has seen. Only
+  // a registry lookup without a frontend row can start without one.
+  if (!entry) return identity.visibleIds != null;
   const verified = identity.verifiedIds ?? identity;
   // A cached row may omit device_id entirely. A new device cannot vouch
   // for itself just because there was no shared field to compare.

@@ -437,6 +437,24 @@ test('Lyric range display requires verified identity, a null single target and t
   }
 });
 
+for (const visibleIds of [{}, { device_id: null }, { config_entry_id: 'entry' }]) {
+  test(`removing a Lyric row blocks controls even with visible IDs ${JSON.stringify(visibleIds)}`, () => {
+    const h = { ...fixture({ temperature: 20 }), entities: {} };
+    const identity = { ...lyric, verifiedIds: { ...visibleIds }, visibleIds };
+    for (const adapter of ['auto', 'standard']) {
+      h.entities[entity] = { ...lyric, ...visibleIds };
+      assert.equal(buildModel(h, { entity, adapter }, identity).canSet, true);
+      delete h.entities[entity];
+      const model = buildModel(h, { entity, adapter }, identity);
+      assert.equal(model.ready, false);
+      assert.equal(model.choices.some(choice => choice.enabled), false);
+      assert.throws(() => targetPayload(model, 'temperature', 21));
+      // A new lookup with no frontend row is independent evidence.
+      assert.equal(buildModel(h, { entity, adapter }, { ...identity, visibleIds: null }).canSet, true);
+    }
+  });
+}
+
 test('a first Lyric device ID needs evidence even if no device field was cached', () => {
   const row = { ...lyric, config_entry_id: 'entry' };
   const h = { ...fixture({ temperature: 20 }), entities: { [entity]: row } };
