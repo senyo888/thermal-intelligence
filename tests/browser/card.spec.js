@@ -854,6 +854,7 @@ for (const scenario of [
   'late session change', 'late identifier change', 'conflicting timestamps during lookup',
   'restored platform', 'restored during lookup', 'restored in place', 'different restored row', 'vanished row',
   'restored with verified device', 'conflicting restored device', 'different restored targets',
+  'later target change', 'in-place target change', 'later target and device change', 'later unsupported mode',
 ]) {
   test(`Lyric target check during a mode request with ${scenario}`, async ({ page }) => {
     await page.clock.install();
@@ -920,6 +921,15 @@ for (const scenario of [
         if (scenario === 'different restored targets') fixture.hass.states[id].attributes.supported_features ^= 2;
         fixture.refresh();
       }
+      if (['later target change', 'in-place target change', 'later target and device change', 'later unsupported mode'].includes(scenario)) {
+        fixture.hass.entities[id] = { ...window.verifiedLyric };
+        fixture.refresh();
+        const attrs = fixture.hass.states[id].attributes;
+        attrs.supported_features ^= 2;
+        if (scenario === 'later target and device change') fixture.hass.entities[id].device_id = 'other';
+        if (scenario === 'later unsupported mode') attrs.hvac_modes = ['heat', 'cool'];
+        if (scenario !== 'in-place target change') fixture.refresh();
+      }
       if (scenario === 'restored platform' || scenario === 'restored in place' || scenario === 'different restored row') {
         fixture.hass.entities[id].platform = 'lyric';
         if (scenario === 'different restored row') fixture.hass.entities[id].config_entry_id = 'other';
@@ -933,7 +943,8 @@ for (const scenario of [
       fixture.pending[0].resolve();
     }, scenario);
     const verified = ['early acknowledgement', 'late acknowledgement', 'acknowledged during lookup', 'late state',
-      'restored platform', 'restored during lookup', 'restored in place', 'restored with verified device'].includes(scenario);
+      'restored platform', 'restored during lookup', 'restored in place', 'restored with verified device',
+      'different restored targets', 'later target change', 'in-place target change'].includes(scenario);
     expect(await phase()).toBe(verified ? 'observed' : 'uncertain');
     if (verified) await expect(card(page).getByRole('status')).toContainText('Setting observed');
     expect(await calls(page)).toEqual([{ domain:'climate', service:'set_hvac_mode', payload:{ entity_id:'climate.fixture_thermostat', hvac_mode:'off' } }]);
@@ -1025,34 +1036,197 @@ test('Lyric range-only registry events retire stale reads, ignore unrelated upda
   expect(await calls(page)).toEqual([]);
 });
 
+for (const adapter of ['auto', 'standard']) {
+  for (const platform of [null, 'generic_thermostat', 'lyric']) {
+    test(`Lyric registry timeout cannot verify ${platform ?? 'a missing row'} under ${adapter}`, async ({ page }) => {
+      await page.clock.install();
+      await page.evaluate(({ adapter, platform }) => {
+        const entity_id = fixture.config.entity;
+        fixture.hass.connection.socket = {};
+        fixture.hass.entities = {};
+        fixture.hass.states[entity_id].attributes.is_ready = false;
+        window.reads = [];
+        fixture.hass.callWS = () => new Promise(resolve => window.reads.push(resolve));
+        fixture.configure({ ...fixture.config, adapter });
+        if (platform) fixture.hass.entities[entity_id] = { entity_id, platform };
+        fixture.refresh();
+      }, { adapter, platform });
+      await page.clock.fastForward(10100);
+      await page.evaluate(() => fixture.cards[0]._temperature(22));
+      expect(await calls(page)).toEqual([]);
+      await expect(increase(page)).toBeDisabled();
+      await page.evaluate(() => {
+        window.reads[0]({ entity_id:fixture.config.entity, platform:'generic_thermostat' });
+        fixture.refresh();
+      });
+      await expect(increase(page)).toBeDisabled();
+      await page.clock.fastForward(1100);
+      await page.evaluate(() => {
+        const entity_id = fixture.config.entity;
+        fixture.hass.entities = { [entity_id]: { entity_id, platform:'versatile_thermostat' } };
+        fixture.refresh();
+        window.reads[1]({ entity_id, platform:'versatile_thermostat' });
+      });
+      expect(await page.evaluate(() => fixture.cards[0].model().provider.kind)).toBe('vtherm');
+      await expect(increase(page)).toBeDisabled();
+      await page.evaluate(() => { fixture.hass.states[fixture.config.entity].attributes.is_ready = true; fixture.refresh(); });
+      await expect(increase(page)).toBeEnabled();
+      expect(await calls(page)).toEqual([]);
+    });
+  }
+}
+
+test('Lyric registry burst outlives a hung read and ignores its late response', async ({ page }) => {
+  await page.clock.install();
+  await page.evaluate(() => {
+    fixture.hass.connection.subscribeEvents = async fn => { window.notifyRegistry = fn; return () => {}; };
+  });
+  await partialLyricRange(page, 'heat');
+  await page.evaluate(() => {
+    window.lookups = [];
+    fixture.hass.callWS = () => new Promise(resolve => window.lookups.push(resolve));
+    window.changed = () => window.notifyRegistry({ data:{ action:'update', entity_id:fixture.config.entity } });
+    window.changed();
+  });
+  await page.clock.fastForward(8000);
+  await page.evaluate(() => { window.changed(); window.changed(); });
+  expect(await page.evaluate(() => window.lookups.length)).toBe(1);
+  await page.clock.fastForward(2100);
+  expect(await page.evaluate(() => window.lookups.length)).toBe(2);
+  expect(await page.evaluate(() => fixture.cards[0].model().ready)).toBe(false);
+  await page.evaluate(() => window.lookups[1]({ entity_id:fixture.config.entity, platform:'generic_thermostat' }));
+  await expect(increase(page, 'target_temp_low')).toBeEnabled();
+  await page.evaluate(() => window.lookups[0]({ entity_id:fixture.config.entity, platform:'lyric' }));
+  await page.clock.fastForward(20000);
+  await expect(increase(page, 'target_temp_low')).toBeEnabled();
+  expect(await page.evaluate(() => window.lookups.length)).toBe(2);
+  expect(await calls(page)).toEqual([]);
+});
+
+test('Lyric unanswered reads stay bounded and cannot verify a replacement after reconnect', async ({ page }) => {
+  await page.clock.install();
+  await partialLyricRange(page, 'cool');
+  await page.evaluate(() => {
+    window.lookups = [];
+    fixture.hass.callWS = () => new Promise(resolve => window.lookups.push(resolve));
+    fixture.hass.entities[fixture.config.entity].device_id = 'replacement';
+    fixture.refresh();
+  });
+  for (const delay of [1100, 2100, 4100]) {
+    await page.clock.fastForward(10100);
+    await page.clock.fastForward(delay);
+    await page.evaluate(() => fixture.refresh());
+  }
+  expect(await page.evaluate(() => window.lookups.length)).toBe(3);
+  await page.evaluate(() => {
+    fixture.hass.connection.socket = {};
+    fixture.refresh();
+    for (const resolve of window.lookups.slice(0, 3)) resolve({ entity_id:fixture.config.entity, platform:'generic_thermostat' });
+  });
+  expect(await page.evaluate(() => fixture.cards[0].model().ready)).toBe(false);
+  await page.evaluate(() => window.lookups[3]({ entity_id:fixture.config.entity, platform:'lyric', device_id:'replacement' }));
+  expect(await page.evaluate(() => fixture.cards[0].model().ready)).toBe(true);
+  await expect(increase(page, 'target_temp_low')).toHaveCount(0);
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const transition of ['label restored', 'label omitted', 'label present']) {
+  for (const completion of ['late reply', 'timeout']) {
+    test(`Lyric verifies the new device after a ${completion} with the ${transition}`, async ({ page }) => {
+      await page.clock.install();
+      await lyricState(page, 'heat', 20);
+      await page.evaluate(transition => {
+        const entity_id = fixture.config.entity;
+        const row = { entity_id, device_id:'original' };
+        if (transition !== 'label restored') row.platform = 'lyric';
+        fixture.hass.entities = { [entity_id]:row };
+        window.reads = [];
+        fixture.hass.callWS = () => new Promise(resolve => window.reads.push(resolve));
+        fixture.hass.connection.socket = {};
+        fixture.refresh();
+        row.device_id = 'replacement';
+        if (transition === 'label omitted') delete row.platform;
+        else row.platform = 'lyric';
+        fixture.refresh();
+      }, transition);
+      const reply = (index, device_id) => page.evaluate(({ index, device_id }) => {
+        window.reads[index]({ entity_id:fixture.config.entity, platform:'lyric', device_id });
+      }, { index, device_id });
+      expect(await page.evaluate(() => window.reads.length)).toBe(1);
+      if (completion === 'timeout') await page.clock.fastForward(10100);
+      else await reply(0, 'original');
+      expect(await page.evaluate(() => window.reads.length)).toBe(2);
+      await expect(increase(page)).toBeDisabled();
+      await reply(1, 'replacement');
+      await expect(increase(page)).toBeEnabled();
+      if (completion === 'timeout') await reply(0, 'original');
+      expect(await page.evaluate(() => fixture.cards[0]._identity.device_id)).toBe('replacement');
+      expect(await calls(page)).toEqual([]);
+    });
+  }
+}
+
+for (const signal of ['frontend update', 'in-place change']) {
+  test(`Lyric retires successful reads for earlier IDs without using retries on ${signal}`, async ({ page }) => {
+    await partialLyricRange(page, 'heat');
+    await page.evaluate(() => {
+      const entity_id = fixture.config.entity;
+      window.lookups = [];
+      fixture.hass.callWS = () => new Promise(resolve => {
+        const snapshot = { ...fixture.hass.entities[entity_id], platform:'generic_thermostat' };
+        window.lookups.push(() => resolve(snapshot));
+      });
+      fixture.hass.entities[entity_id].device_id = 'device-0';
+      fixture.refresh();
+    });
+    for (let i = 0; i < 4; i++) {
+      await page.evaluate(({ i, signal }) => {
+        fixture.hass.entities[fixture.config.entity].device_id = 'device-' + (i + 1);
+        if (signal === 'frontend update') fixture.refresh();
+        window.lookups[i]();
+      }, { i, signal });
+      expect(await page.evaluate(() => window.lookups.length)).toBe(i + 2);
+      expect(await page.evaluate(() => fixture.cards[0].model().ready)).toBe(false);
+    }
+    await page.evaluate(() => window.lookups.at(-1)());
+    await expect(increase(page, 'target_temp_low')).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+    await increase(page, 'target_temp_low').click();
+    expect(await calls(page)).toEqual([{ domain:'climate', service:'set_temperature',
+      payload:{ entity_id:'climate.fixture_thermostat', target_temp_low:19.5, target_temp_high:24 } }]);
+  });
+}
+
 for (const first of ['stale reply', 'stale failure']) {
   test(`Lyric range notification burst recovers after a ${first} without spending the failure budget`, async ({ page }) => {
     await page.evaluate(() => {
       fixture.hass.connection.subscribeEvents = async fn => { window.notifyRegistry = fn; return () => {}; };
     });
     await partialLyricRange(page, 'cool');
-    const result = await page.evaluate(async first => {
-      const entity_id = fixture.config.entity;
-      const notify = window.notifyRegistry;
-      const event = { data: { action: 'update', entity_id } };
-      const pending = [];
-      fixture.hass.callWS = () => new Promise((resolve, reject) => pending.push({resolve, reject}));
-      for (let i = 0; i < 6; i++) notify(event);
-      const initial = pending.length;
-      if (first === 'stale reply') pending[0].resolve({ entity_id, platform:'generic_thermostat' });
-      else pending[0].reject(new Error('Old read failed'));
-      await Promise.resolve();
-      const paused = !fixture.cards[0].model().ready;
-      pending[1]?.resolve({ entity_id, platform:'lyric' });
-      await Promise.resolve();
-      const recovered = fixture.cards[0].model().choices.some(row => row.service === 'set_hvac_mode' && row.enabled);
-      const reads = pending.length;
+    const count = () => page.evaluate(() => window.pendingReads.length);
+    await page.evaluate(() => {
+      const event = { data: { action: 'update', entity_id:fixture.config.entity } };
+      window.pendingReads = [];
+      window.retiredListener = window.notifyRegistry;
+      fixture.hass.callWS = () => new Promise((resolve, reject) => window.pendingReads.push({resolve, reject}));
+      for (let i = 0; i < 6; i++) window.notifyRegistry(event);
+    });
+    expect(await count()).toBe(1);
+    await page.evaluate(first => {
+      const read = window.pendingReads[0];
+      if (first === 'stale reply') read.resolve({ entity_id:fixture.config.entity, platform:'generic_thermostat' });
+      else read.reject(new Error('Old read failed'));
+    }, first);
+    expect(await count()).toBe(2);
+    expect(await page.evaluate(() => fixture.cards[0].model().ready)).toBe(false);
+    await page.evaluate(() => window.pendingReads[1].resolve({ entity_id:fixture.config.entity, platform:'lyric' }));
+    expect(await page.evaluate(() => fixture.cards[0].model().choices.some(row => row.service === 'set_hvac_mode' && row.enabled))).toBe(true);
+    await page.evaluate(() => {
       fixture.hass.connection.socket = {};
       fixture.refresh();
-      notify(event);
-      return { initial, paused, recovered, reads, afterReconnect: pending.length };
-    }, first);
-    expect(result).toEqual({ initial:1, paused:true, recovered:true, reads:2, afterReconnect:3 });
+      window.retiredListener({ data: { action:'update', entity_id:fixture.config.entity } });
+    });
+    expect(await count()).toBe(3);
     expect(await calls(page)).toEqual([]);
   });
 }
@@ -1216,10 +1390,15 @@ test('an omitted Lyric platform blocks explicit fallback on failed, mismatched a
     fixture.hass.entities[id].id = 'second';
     window.finishRead({ entity_id: id, platform: 'generic_thermostat' });
   });
-  await page.clock.runFor(10000);
-  await page.evaluate(() => fixture.refresh());
+  // The reply for the previous ID cannot authorise the new one. Only a
+  // third genuine failure on the fresh read can exhaust the retry limit.
   await expect(increase(page)).toBeDisabled();
-  expect(await page.evaluate(() => window.reads)).toBe(3);
+  expect(await page.evaluate(() => window.reads)).toBe(4);
+  await page.evaluate(() => window.finishRead({ entity_id:fixture.config.entity, platform:'generic_thermostat', id:'first' }));
+  await page.clock.runFor(10000);
+  await page.evaluate(() => { fixture.refresh(); return fixture.cards[0]._temperature(22); });
+  await expect(increase(page)).toBeDisabled();
+  expect(await page.evaluate(() => window.reads)).toBe(4);
   expect(await calls(page)).toEqual([]);
 });
 
@@ -1254,7 +1433,8 @@ for (const change of [
       Object.assign(fixture.hass.states[entity_id].attributes, {
         supported_features: 2, temperature: null, target_temp_low: 19, target_temp_high: 24,
       });
-      fixture.hass.callWS = () => new Promise(resolve => { window.finishRead = resolve; });
+      window.reads = [];
+      fixture.hass.callWS = () => new Promise(resolve => window.reads.push(resolve));
       const show = id => {
         fixture.hass.entities = id ? { [entity_id]: { entity_id, id } } : {};
         fixture.refresh();
@@ -1274,17 +1454,19 @@ for (const change of [
           show(change === 'changed back' ? 'first' : null);
         }
       }
-      window.finishRead({ entity_id, platform: 'generic_thermostat', id: change === 'different reply ID' ? 'other' : 'first' });
+      window.reads[0]({ entity_id, platform: 'generic_thermostat', id: change === 'different reply ID' ? 'other' : 'first' });
     }, change);
     await page.evaluate(() => fixture.cards[0]._temperature(20, 'target_temp_low'));
     expect(await calls(page)).toEqual([]);
     await expect(increase(page, 'target_temp_low')).toBeDisabled();
     await page.clock.runFor(1000);
     await page.evaluate(() => {
-      fixture.hass.callWS = async ({ entity_id }) => ({
-        entity_id, id: fixture.hass.entities[entity_id]?.id ?? 'second', platform: 'generic_thermostat',
-      });
       fixture.refresh();
+    });
+    expect(await page.evaluate(() => window.reads.length)).toBe(2);
+    await page.evaluate(() => {
+      const entity_id = fixture.config.entity;
+      window.reads[1]({ entity_id, id:fixture.hass.entities[entity_id]?.id ?? 'second', platform:'generic_thermostat' });
     });
     await expect(increase(page, 'target_temp_low')).toBeEnabled();
     expect(await calls(page)).toEqual([]);

@@ -4,7 +4,7 @@ import { normalizeConfig, snapshotDialogConfig, CARD_TYPE, EDITOR_TAG } from '..
 import { IDENTITY_REQUIRED, lyricPlatformConflict, registryIds, registryIdsConflict } from '../providers/identity.js';
 import { FollowRegistry } from '../providers/follow-registry.js';
 import { pluginFollowNeeded } from '../model/follow-reading.js';
-import { buildModel, partialRegistryKey, rangeRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
+import { buildModel, matchesLyricMode, partialRegistryKey, rangeRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
 import { CommandCoordinator } from '../commands/coordinator.js';
 import { styles, mappedControlStyles, expandedStyles } from './styles.js';
 import { selectHeaderIcons } from '../model/header-icons.js';
@@ -22,6 +22,8 @@ import { IconSettingsDialog } from './icon-settings-dialog.js';
 import { autoStartStopSwitch } from '../providers/vt-feature-link.js';
 
 const format = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 }).format(value) : '—';
+const REGISTRY_TIMEOUT_MS = 10000;
+const REGISTRY_TIMEOUT = Symbol('Registry read timed out');
 const registryKey = row => JSON.stringify(registryIds(row));
 const previewHosts = new Set(['hui-card-preview', 'hui-dialog-edit-card', 'hui-dialog-create-card', 'hui-card-element-editor']);
 
@@ -119,9 +121,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._checkMappedIntent(mapped);
   }
   _checkingTargets() {
-    return this._registryStatus === 'loading' && !!this._lyricTargetCheck
-      && this._lyricTargetCheck.candidate === this._requiredIdentities.get(this.config.entity)
-      && this._lookupPartialKey === partialRegistryKey(this._hass, this.config.entity, this._lyricTargetCheck.modeIdentity);
+    const check = this._lyricTargetCheck, entity = this.config.entity;
+    if (this._registryStatus !== 'loading' || !check || check.candidate !== this._requiredIdentities.get(entity)) return false;
+    return check.modeIdentity ? matchesLyricMode(this._hass, entity, check.modeIdentity)
+      : this._lookupPartialKey === partialRegistryKey(this._hass, entity);
   }
   _mappedCapability(model = this.model()) {
     const proof = this._mappedRegistry.sync(this._hass, this.config, this.isConnected);
@@ -228,7 +231,31 @@ export class ThermalIntelligenceCard extends HTMLElement {
     }
     this._updateContext(); this._scheduleRender();
   }
+  _queueIdentityChange(partial, cached) {
+    const entity = this.config.entity;
+    const changedIds = cached?.entity_id === entity && registryIdsConflict(this._lookupIds, cached);
+    const changedTargetsOrIds = partial && this._lookupPartialKey && partial !== this._lookupPartialKey;
+    if (!changedIds && !changedTargetsOrIds) return false;
+    const check = this._lyricTargetCheck, expected = this._requiredIdentities.get(entity);
+    if (!changedIds && check?.modeIdentity && check.candidate === expected
+        && registryKey(check.modeIdentity.visible) === registryKey(cached)) {
+      this._lookupPartialKey = partial;
+      this._lookupRange = this._partialRange();
+      check.modeIdentity.key = partial;
+    } else if (typeof cached.platform === 'string' && cached.platform.trim()) {
+      // A replacement can restore or change the platform at the same time.
+      this._invalidateIdentity(cached.platform);
+    } else {
+      // A new ID requires independent proof, even if the original row returns.
+      this._invalidateIdentity(expected?.platform ?? null, expected);
+    }
+    this._readAgain = true;
+    return true;
+  }
   _repeatIdentityRead() {
+    // The frontend can mutate a row before the next hass assignment.
+    const entity = this.config.entity;
+    this._queueIdentityChange(partialRegistryKey(this._hass, entity), this._hass.entities?.[entity]);
     if (!this._readAgain) return false;
     // Collapse changes during one read into a single fresh lookup. Only
     // target changes with unchanged proof may carry a pending mode forward.
@@ -269,7 +296,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
         if (!partial) {
           this._identity.partialKey = null;
           const proof = this._identity.modeProof;
-          if (proof && !partialRegistryKey(hass, entity, proof)) {
+          if (proof && !matchesLyricMode(hass, entity, proof)) {
             this._identity.modeProof = null;
             this._coordinator.cancel('Thermostat identity changed. The previous outcome is uncertain.', { kind: 'climate' });
           }
@@ -302,16 +329,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const expected = this._requiredIdentities.get(entity);
     const partial = partialRegistryKey(hass, entity);
     if (this._registryStatus === 'loading') {
-      const check = this._lyricTargetCheck;
-      if (partial && partial !== this._lookupPartialKey && check?.modeIdentity && check.candidate === expected
-          && registryKey(check.modeIdentity.visible) === registryKey(cached)
-          && !registryIdsConflict(this._lookupIds, cached)) {
-        this._lookupPartialKey = partial;
-        this._lookupRange = this._partialRange();
-        check.modeIdentity.key = partial;
-        this._readAgain = true;
-        return;
-      }
+      if (this._queueIdentityChange(partial, cached)) return;
       // Retire the pending candidate even if the row later changes back
       // or disappears. A later read must prove the replacement.
       if ((this._lookupRange && !partial && !this._checkingTargets())
@@ -351,10 +369,23 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._lyricTargetCheck = checkingTargets ? { candidate: expected, modeIdentity } : null;
     this._lookupIds = registryIds(cached);
     const token = ++this._identityToken; this._registryStatus = 'loading';
+    // Do not let an unanswered socket request hold a queued check forever.
+    // The deadline belongs to this read, independent of later notifications.
+    let timer;
     try {
-      const entry = await hass.callWS({ type: 'config/entity_registry/get', entity_id: entity });
+      const request = hass.callWS({ type: 'config/entity_registry/get', entity_id: entity });
+      const deadline = new Promise(resolve => {
+        timer = setTimeout(() => resolve(REGISTRY_TIMEOUT), REGISTRY_TIMEOUT_MS);
+      });
+      const entry = await Promise.race([request, deadline]);
       if (token !== this._identityToken || !this._sameSession(session, this._session()) || this.config.entity !== entity) return;
       if (this._repeatIdentityRead()) return;
+      // Silence is not evidence of an unregistered entity. Neither a provisional
+      // frontend row nor an explicit adapter may stand in for this lost read.
+      if (entry === REGISTRY_TIMEOUT) {
+        if (!this._requiredIdentities.has(entity)) this._invalidateIdentity(null, { provisional: true });
+        throw new Error('Registry read timed out');
+      }
       if (entry?.entity_id !== entity || typeof entry.platform !== 'string' || !entry.platform.trim()) throw new Error('Invalid identity');
       const current = this._hass.entities?.[entity];
       if (expected !== this._requiredIdentities.get(entity)) throw new Error('Registry candidate changed');
@@ -409,6 +440,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
         this._registryAttempts++;
         this._registryRetryAt = Date.now() + 1000 * 2 ** (this._registryAttempts - 1);
       }
+    } finally {
+      clearTimeout(timer);
     }
     this._updateContext(); this._scheduleRender();
   }
@@ -471,8 +504,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
         if (!gate.allowed) return gate;
         // A late acknowledgement may precede the next hass assignment.
         if (confirmingMode && (!this._sameSession(this._identityContext, this._session())
-            || this._identity?.platform !== 'lyric' || !this._identity.modeProof
-            || this._identity.modeProof.key !== partialRegistryKey(this._hass, this.config.entity, this._identity.modeProof))) {
+            || this._identity?.platform !== 'lyric' || !matchesLyricMode(this._hass, this.config.entity, this._identity.modeProof))) {
           return { allowed: false, reason: 'The thermostat identity changed while checking the mode.' };
         }
         if (service === 'set_temperature') {

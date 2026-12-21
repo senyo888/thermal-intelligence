@@ -13,23 +13,26 @@ const serviceAvailable = (hass, name) => own(hass?.services?.climate, name) && h
 
 // An omitted platform can signal a replacement under the same entity ID.
 // Only registry identifiers and target support matter, never live temperatures.
-export function partialRegistryKey(hass, entity, modeProof = null) {
+export function partialRegistryKey(hass, entity) {
   const row = hass?.entities?.[entity];
-  if (!row || row.entity_id !== entity) return null;
-  let ids = registryIds(row);
-  if (own(row, 'platform')) {
-    // Only compare a restored Lyric row for a mode observation. Keep every
-    // previously visible ID and accept extra fields only from the same proof.
-    if (!modeProof || row.platform !== 'lyric') return null;
-    const { visible, verified } = modeProof;
-    if (Object.keys(visible).some(key => ids[key] !== visible[key])
-        || Object.keys(ids).some(key => !own(visible, key) && ids[key] !== verified[key])) return null;
-    ids = visible;
-  }
+  if (!row || row.entity_id !== entity || own(row, 'platform')) return null;
   const flags = hass.states?.[entity]?.attributes?.supported_features;
   const targets = Number.isSafeInteger(flags) && flags >= 0
     ? flags & (FEATURES.TARGET_TEMPERATURE | FEATURES.TARGET_TEMPERATURE_RANGE) : null;
-  return JSON.stringify([targets, ids]);
+  return JSON.stringify([targets, registryIds(row)]);
+}
+
+// A partial row still needs the checked target capabilities. Once the Lyric
+// label returns, only identity matters for observing an already sent mode.
+export function matchesLyricMode(hass, entity, proof) {
+  const row = hass?.entities?.[entity];
+  if (!proof || !row || row.entity_id !== entity) return false;
+  if (!own(row, 'platform')) return proof.key === partialRegistryKey(hass, entity);
+  if (row.platform !== 'lyric') return false;
+  const { visible, verified } = proof;
+  const ids = registryIds(row);
+  return Object.keys(visible).every(key => ids[key] === visible[key])
+    && Object.keys(ids).every(key => own(visible, key) || ids[key] === verified[key]);
 }
 
 // A confirmed range-only replacement must not pass its edit permission
