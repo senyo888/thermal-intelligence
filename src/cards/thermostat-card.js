@@ -4,7 +4,7 @@ import { normalizeConfig, snapshotDialogConfig, CARD_TYPE, EDITOR_TAG } from '..
 import { IDENTITY_REQUIRED, lyricPlatformConflict, registryIds, registryIdsConflict } from '../providers/identity.js';
 import { FollowRegistry } from '../providers/follow-registry.js';
 import { pluginFollowNeeded } from '../model/follow-reading.js';
-import { buildModel, matchesLyricIdentity, partialRegistryKey, rangeRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
+import { buildModel, matchesLyricIdentity, sameLyricIds, partialRegistryKey, rangeRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
 import { CommandCoordinator } from '../commands/coordinator.js';
 import { styles, mappedControlStyles, expandedStyles } from './styles.js';
 import { selectHeaderIcons } from '../model/header-icons.js';
@@ -14,7 +14,7 @@ import { renderDialog, dialogStyles, headerPreview } from './dialogs.js';
 import { humidityBands, moveHumidityBoundary } from '../model/humidity.js';
 import { lockCapability } from '../providers/lock-control.js';
 import { lockDialog, lockScope, lockRelock } from './lock-dialog.js';
-import { mappedCapability } from '../model/mapped-control.js';
+import { mappedCapability, ownValue } from '../model/mapped-control.js';
 import { MappedRegistry, registryEventAffects } from '../providers/mapped-registry.js';
 import { mappedDialog } from './mapped-dialog.js';
 import { bindActivationFeedback, feedbackStyles } from './interaction-feedback.js';
@@ -27,6 +27,18 @@ const REGISTRY_TIMEOUT = Symbol('Registry read timed out');
 const registryKey = row => JSON.stringify(registryIds(row));
 const registryPlatform = (row, entity) => row?.entity_id === entity && typeof row.platform === 'string' && row.platform.trim()
   ? row.platform : null;
+
+function metadataUpdate(event, entity) {
+  const data = ownValue(event, 'data');
+  if (ownValue(data, 'action') !== 'update' || ownValue(data, 'entity_id') !== entity
+      || Object.hasOwn(data, 'old_entity_id')) return false;
+  if (!Object.hasOwn(data, 'changes')) return true;
+  const changes = ownValue(data, 'changes');
+  return !!changes && typeof changes === 'object' && !Array.isArray(changes)
+    && !Object.hasOwn(changes, 'entity_id') && !Object.hasOwn(changes, 'platform')
+    && !Object.keys(registryIds(changes)).length;
+}
+
 // Preserve the meaning of an already sent target through an identity check.
 // Values themselves can change as the thermostat reports the requested target.
 function temperatureKey(model) {
@@ -217,7 +229,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // A replacement may leave both visible IDs and feature bits untouched.
     const changed = event => {
       if (this._rangeWatch === watch && this._sameSession(watch.session, this._session())
-          && registryEventAffects(event, [watch.entity])) this._recheckRange();
+          && registryEventAffects(event, [watch.entity])) this._recheckRange(event);
     };
     Promise.resolve().then(() => this._rangeWatch === watch
       ? connection.subscribeEvents(changed, 'entity_registry_updated') : null).then(stop => {
@@ -225,20 +237,30 @@ export class ThermalIntelligenceCard extends HTMLElement {
       watch.stop = stop;
     }).catch(() => { /* Opening the overview still allows a fresh check. */ });
   }
-  _recheckRange() {
+  _recheckRange(event) {
     const entity = this.config.entity;
     if (!this.isConnected || this._knownVT.has(entity)) return;
     // Keep any disputed provider pinned. A notification invalidates a pending
     // answer but cannot establish identity or extend the retry budget.
     const expected = this._requiredIdentities.get(entity);
-    this._invalidateIdentity(expected?.platform ?? null, expected);
     this._cancelDraft();
-    if (this._registryStatus === 'loading' && this._partialRange()) {
-      this._readAgain = true;
+    const loading = this._registryStatus === 'loading';
+    const partial = this._partialRange();
+    const lyric = loading ? this._lyricTargetCheck?.climateIdentity && this._lyricTargetCheck.candidate === expected
+      : this._registryStatus === 'verified' && this._identity.platform === 'lyric';
+    if (partial && lyric && metadataUpdate(event, entity)) {
+      // Reuse the observation-only check. A second event still supersedes
+      // the pending read, even if the visible fields haven't changed.
+      if (loading) this._readAgain = true;
+      this._refreshIdentity({ recheckRange: true });
     } else {
-      this._identityToken++;
-      this._registryStatus = 'unavailable';
-      if (this._partialRange()) this._refreshIdentity();
+      this._invalidateIdentity(expected?.platform ?? null, expected);
+      if (loading && partial) this._readAgain = true;
+      else {
+        this._identityToken++;
+        this._registryStatus = 'unavailable';
+        if (partial) this._refreshIdentity();
+      }
     }
     this._updateContext(); this._scheduleRender();
   }
@@ -259,7 +281,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       // remain eligible even when climate evidence cannot be carried forward.
       this._lookupPartialKey = partial;
       this._lookupRange = this._partialRange();
-      if (check.climateIdentity && registryKey(check.climateIdentity.visible) === registryKey(cached)) {
+      if (check.climateIdentity && sameLyricIds(check.climateIdentity.visible, cached)) {
         check.climateIdentity.key = partial;
       } else check.climateIdentity = null;
     } else if (platform) {
@@ -305,7 +327,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       // A matching full row closes the partial interval. If the platform
       // disappears again, the old interval cannot grant a range edit.
       if (this._identity.rangeKey && validCache && cached.platform === this._identity.platform
-          && registryKey(cached) === this._identity.partialIds
+          && registryKey(cached) === registryKey(this._identity.visibleIds)
           && !registryIdsConflict(this._identity.verifiedIds, cached)) this._identity.rangeKey = null;
       const replaced = this._identity.rangeKey !== undefined && this._identity.rangeKey !== rangeRegistryKey(hass, entity);
       if (!conflict && !replaced) {
@@ -323,7 +345,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
         // The mapped registry independently retires a changed anchor or switch.
         checkingTargets = this._identity.partialKey !== null;
         // Keep climate evidence only for the same independently verified thermostat.
-        if (checkingTargets && this._identity.partialIds === registryKey(cached)) {
+        if (checkingTargets && sameLyricIds(this._identity.visibleIds, cached)) {
           climateIdentity = { visible: registryIds(cached), verified: this._identity.verifiedIds, key: partial };
         }
       }
@@ -390,6 +412,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const token = ++this._identityToken; this._registryStatus = 'loading';
     // Do not let an unanswered socket request hold a queued check forever.
     // The deadline belongs to this read, independent of later notifications.
+    const expiresAt = Date.now() + REGISTRY_TIMEOUT_MS;
     let timer;
     try {
       const request = hass.callWS({ type: 'config/entity_registry/get', entity_id: entity });
@@ -399,12 +422,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
       const entry = await Promise.race([request, deadline]);
       if (token !== this._identityToken || !this._sameSession(session, this._session()) || this.config.entity !== entity) return;
       if (this._repeatIdentityRead()) return;
-      // Silence is not evidence of an unregistered entity. Neither a provisional
-      // frontend row nor an explicit adapter may stand in for this lost read.
-      if (entry === REGISTRY_TIMEOUT) {
-        if (!this._requiredIdentities.has(entity)) this._invalidateIdentity(null, { provisional: true });
-        throw new Error('Registry read timed out');
-      }
+      // A late response can win the race in a throttled browser tab.
+      if (entry === REGISTRY_TIMEOUT || Date.now() >= expiresAt) throw REGISTRY_TIMEOUT;
       if (entry?.entity_id !== entity || typeof entry.platform !== 'string' || !entry.platform.trim()) throw new Error('Invalid identity');
       const current = this._hass.entities?.[entity];
       if (expected !== this._requiredIdentities.get(entity)) throw new Error('Registry candidate changed');
@@ -443,9 +462,14 @@ export class ThermalIntelligenceCard extends HTMLElement {
         this._coordinator.cancel('Thermostat provider changed. Check the current switch state.', { kind: 'mapped' });
       }
       this._acceptIdentity(entry.platform === 'versatile_thermostat' ? entry : currentVT() ?? entry);
-    } catch {
+    } catch (error) {
       if (token !== this._identityToken || !this._sameSession(session, this._session())) return;
       if (this._repeatIdentityRead()) return;
+      // An expired read, including a late rejection, cannot fall back to
+      // an unverified frontend row or an explicitly selected adapter.
+      if ((error === REGISTRY_TIMEOUT || Date.now() >= expiresAt) && !this._requiredIdentities.has(entity)) {
+        this._invalidateIdentity(null, { provisional: true });
+      }
       const current = this._hass.entities?.[entity];
       const valid = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim();
       if (!this._requiredIdentities.has(entity) && lyricPlatformConflict(this._lookupRow, current)) {
@@ -467,7 +491,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _acceptIdentity(entry) {
     const rechecking = this._registryStatus === 'loading' && this._lyricTargetCheck;
     const sameLyric = entry.platform === 'lyric' && rechecking?.climateIdentity && this._checkingTargets()
-      && registryKey(rechecking.climateIdentity.verified) === registryKey(entry);
+      && sameLyricIds(rechecking.climateIdentity.verified, entry);
     if (!sameLyric && this._identity?.platform !== entry.platform
         && (rechecking || ['versatile_thermostat', 'lyric'].includes(entry.platform))) {
       this._coordinator.cancel('Thermostat provider changed. The previous outcome is uncertain.', { kind: 'climate' });
@@ -476,7 +500,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     else this._requiredIdentities.delete(entry.entity_id);
     this._identity = { entity_id: entry.entity_id, platform: entry.platform, device_id:entry.device_id };
     this._identity.verifiedIds = registryIds(entry);
-    this._identity.partialIds = registryKey(this._hass.entities?.[entry.entity_id]);
+    this._identity.visibleIds = registryIds(this._hass.entities?.[entry.entity_id]);
     if (entry.platform === 'lyric') {
       // Restoring the same platform label does not replace an independently
       // verified thermostat. Keep its evidence separate from the read trigger.

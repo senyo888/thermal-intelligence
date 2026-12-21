@@ -1040,6 +1040,61 @@ for (const scenario of [
   });
 }
 
+for (const scenario of ['added null', 'removed null', 'repeated changes', 'restored label',
+  'absent in reply', 'new device', 'missing real device', 'changed entry']) {
+  test(`Lyric absent device ID during temperature confirmation with ${scenario}`, async ({ page }) => {
+    await page.evaluate(scenario => {
+      const entity_id = fixture.config.entity;
+      const row = { entity_id, config_entry_id: 'first' };
+      if (scenario === 'removed null') row.device_id = null;
+      if (scenario === 'missing real device') row.device_id = 'real';
+      fixture.hass.entities = { [entity_id]: row };
+      window.lyric = { ...row, platform: 'lyric', device_id: row.device_id ?? null };
+      fixture.hass.callWS = async () => ({ ...window.lyric });
+      fixture.hass.connection.socket = {};
+      fixture.behavior = 'pending';
+      fixture.refresh();
+    }, scenario);
+    await increase(page).click();
+    const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+    await page.evaluate(scenario => {
+      const id = fixture.config.entity, row = fixture.hass.entities[id];
+      window.reads = [];
+      fixture.hass.callWS = () => new Promise(resolve => window.reads.push(resolve));
+      if (Object.hasOwn(row, 'device_id')) delete row.device_id;
+      else row.device_id = null;
+      if (scenario === 'new device') row.device_id = 'new';
+      if (scenario === 'changed entry') delete row.config_entry_id;
+      fixture.hass.states[id].attributes.supported_features |= 2;
+      fixture.apply(fixture.calls[0]);
+      if (scenario === 'repeated changes') {
+        delete row.device_id;
+        fixture.hass.states[id].attributes.supported_features ^= 2;
+        fixture.refresh();
+      }
+    }, scenario);
+    await expect(increase(page)).toBeDisabled();
+    if (scenario === 'repeated changes') await page.evaluate(() => window.reads[0]({ ...window.lyric }));
+    await page.evaluate(scenario => {
+      const reply = { ...window.lyric };
+      if (scenario === 'absent in reply') delete reply.device_id;
+      window.reads[scenario === 'repeated changes' ? 1 : 0](reply);
+    }, scenario);
+    await page.evaluate(scenario => {
+      if (scenario === 'restored label') {
+        fixture.hass.entities[fixture.config.entity] = { ...window.lyric };
+        delete fixture.hass.entities[fixture.config.entity].device_id;
+        fixture.refresh();
+      }
+      fixture.pending[0].resolve();
+    }, scenario);
+    const changed = ['new device', 'missing real device', 'changed entry'].includes(scenario);
+    expect(await phase()).toBe(changed ? 'uncertain' : 'observed');
+    expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+      payload: { entity_id: 'climate.fixture_thermostat', temperature: 21.5 } }]);
+  });
+}
+
 async function partialLyricRange(page, mode) {
   await lyricState(page, mode);
   await page.evaluate(() => {
@@ -1069,6 +1124,114 @@ for (const mode of ['heat', 'cool']) {
     await increase(page, 'target_temp_low').click();
     expect(await calls(page)).toEqual([{ domain:'climate', service:'set_temperature',
       payload:{ entity_id:'climate.fixture_thermostat', target_temp_low:19.5, target_temp_high:24 } }]);
+  });
+}
+
+for (const scenario of ['label', 'burst', 'early report', 'provider change', 'device change',
+  'rename', 'remove', 'failed lookup', 'new session', 'timeout']) {
+  test(`Lyric range registry update during a mode request with ${scenario}`, async ({ page }) => {
+    await page.clock.install();
+    await page.evaluate(() => {
+      const entity_id = fixture.config.entity;
+      fixture.hass.connection.socket = {};
+      fixture.hass.connection.subscribeEvents = async listener => { window.notifyRegistry = listener; return () => {}; };
+      fixture.hass.entities = { [entity_id]: { entity_id, id: 'row' } };
+      window.lyric = { entity_id, id: 'row', platform: 'lyric', device_id: 'original' };
+      fixture.hass.callWS = async () => ({ ...window.lyric });
+      Object.assign(fixture.hass.states[entity_id].attributes,
+        { supported_features: 2, temperature: null, target_temp_low: 19, target_temp_high: 24 });
+      fixture.behavior = 'pending';
+      fixture.refresh();
+    });
+    await expand(page);
+    const selector = card(page).locator('[data-choice="hvac_mode"]');
+    await selector.selectOption('off');
+    const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+    if (scenario === 'timeout') await page.clock.fastForward(8000);
+    await page.evaluate(scenario => {
+      const entity_id = fixture.config.entity;
+      window.reads = [];
+      fixture.hass.callWS = () => new Promise((resolve, reject) => window.reads.push({ resolve, reject }));
+      const data = { action: 'update', entity_id, changes: { name: 'Old label' } };
+      if (scenario === 'rename') data.old_entity_id = 'climate.replaced';
+      if (scenario === 'remove') data.action = 'remove';
+      window.notifyRegistry({ data });
+      if (scenario === 'burst') window.notifyRegistry({ data });
+      if (scenario !== 'label') {
+        fixture.apply(fixture.calls[0]);
+        fixture.pending[0].resolve();
+      }
+    }, scenario);
+    await expect(selector).toBeDisabled();
+    expect(await phase()).not.toBe('observed');
+    if (scenario === 'burst') {
+      await page.evaluate(() => window.reads[0].resolve({ ...window.lyric, platform: 'generic_thermostat' }));
+      expect(await phase()).toBe('accepted');
+      await expect(selector).toBeDisabled();
+    }
+    if (scenario === 'timeout') await page.clock.fastForward(2100);
+    await page.evaluate(scenario => {
+      if (scenario === 'new session') { fixture.hass.connection.socket = {}; fixture.refresh(); }
+      const reply = { ...window.lyric };
+      if (scenario === 'provider change') reply.platform = 'generic_thermostat';
+      if (scenario === 'device change') reply.device_id = 'another';
+      const read = window.reads[scenario === 'burst' ? 1 : 0];
+      if (scenario === 'failed lookup') read.reject(Error('Unavailable'));
+      else read.resolve(reply);
+    }, scenario);
+    if (scenario === 'label') await page.evaluate(() => {
+      fixture.apply(fixture.calls[0]);
+      fixture.pending[0].resolve();
+    });
+    expect(await phase()).toBe(['label', 'burst', 'early report'].includes(scenario) ? 'observed' : 'uncertain');
+    expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_hvac_mode',
+      payload: { entity_id: 'climate.fixture_thermostat', hvac_mode: 'off' } }]);
+  });
+}
+
+for (const scenario of ['on time', 'expired reply', 'expired rejection', 'label update', 'superseded']) {
+  test(`Lyric registry deadline with a delayed browser timer and ${scenario}`, async ({ page }) => {
+    const range = ['label update', 'superseded'].includes(scenario);
+    if (range) {
+      await page.evaluate(() => {
+        fixture.hass.connection.subscribeEvents = async listener => { window.notifyRegistry = listener; return () => {}; };
+      });
+      await partialLyricRange(page, 'heat');
+    }
+    await page.evaluate(({ range, scenario }) => {
+      // Move the clock without firing the timer, as in a suspended tab.
+      const start = Date.now();
+      Date.now = () => start;
+      const entity_id = fixture.config.entity;
+      window.reads = [];
+      fixture.hass.callWS = () => new Promise((resolve, reject) => window.reads.push({ resolve, reject }));
+      const reply = { entity_id, platform: 'generic_thermostat' };
+      if (range) {
+        const event = { data: { action: 'update', entity_id, changes: { name: 'Label' } } };
+        window.notifyRegistry(event);
+        if (scenario === 'superseded') window.notifyRegistry(event);
+      } else {
+        fixture.hass.connection.socket = {};
+        fixture.hass.entities = {};
+        fixture.configure({ ...fixture.config, adapter: 'standard' });
+        fixture.hass.entities[entity_id] = reply;
+        fixture.refresh();
+      }
+      Date.now = () => start + (scenario === 'on time' ? 9999 : 10000);
+      if (scenario === 'expired rejection') window.reads[0].reject(Error('Late failure'));
+      else window.reads[0].resolve(reply);
+    }, { range, scenario });
+    const adjust = increase(page, range ? 'target_temp_low' : 'temperature');
+    if (scenario === 'on time') await expect(adjust).toBeEnabled();
+    else {
+      await expect(adjust).toBeDisabled();
+      await page.evaluate(() => fixture.cards[0]._temperature(22));
+      if (scenario === 'superseded') {
+        await page.evaluate(() => window.reads[1].resolve({ entity_id: fixture.config.entity, platform: 'generic_thermostat' }));
+        await expect(adjust).toBeEnabled();
+      }
+    }
+    expect(await calls(page)).toEqual([]);
   });
 }
 

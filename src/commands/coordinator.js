@@ -191,6 +191,23 @@ export class CommandCoordinator {
     job.timer = null;
   }
 
+  _timeout(job) {
+    const message = job.accepted
+      ? "Request accepted, but the setting was not observed before timeout. It will not be repeated."
+      : job.observedMatch && !awaitingLyricProof(this._context, job)
+        ? "A matching setting was observed, but the service response is missing. The request will not be repeated."
+        : "The request outcome is uncertain. It will not be repeated.";
+    this._finish(job, "uncertain", message);
+  }
+
+  // A background tab may receive both reports and service replies before
+  // the browser runs an overdue timer. They cannot extend the original window.
+  _expireIfDue(job) {
+    if (!job?.dispatched || Date.now() < job.deadline) return false;
+    this._timeout(job);
+    return true;
+  }
+
   _finish(job, phase, message) {
     if (this._job !== job || job.finished) return;
     job.finished = true;
@@ -273,6 +290,7 @@ export class CommandCoordinator {
     if (this._disposed) return this.status;
     const previous = this._context;
     this._context = context({ hass, entity, preview, contextKey, model });
+    if (this._expireIfDue(this._job)) return this.status;
     if (this._job && !this._contextStillMatches(this._job)) {
       this._retire(this._job, "Control context changed; the outcome is uncertain.");
     } else if (awaitingLyricProof(this._context, this._job)) {
@@ -402,14 +420,8 @@ export class CommandCoordinator {
       return { result };
     }
     try {
-      job.timer = this._setTimer(() => {
-        const message = job.accepted
-          ? "Request accepted, but the setting was not observed before timeout. It will not be repeated."
-          : job.observedMatch && !awaitingLyricProof(this._context, job)
-            ? "A matching setting was observed, but the service response is missing. The request will not be repeated."
-            : "The request outcome is uncertain. It will not be repeated.";
-        this._finish(job, "uncertain", message);
-      }, this._timeoutMs);
+      job.deadline = Date.now() + this._timeoutMs;
+      job.timer = this._setTimer(() => this._timeout(job), this._timeoutMs);
     } catch {
       this._finish(job, "failed", "The request could not be tracked safely.");
       return { result };
@@ -474,7 +486,7 @@ export class CommandCoordinator {
         return;
       }
     }
-    this._finish(job, 'observed', this._observedMessage(job));
+    if (!this._expireIfDue(job)) this._finish(job, 'observed', this._observedMessage(job));
   }
 
   _transportSettled(job, accepted) {
@@ -485,6 +497,7 @@ export class CommandCoordinator {
       this._notify();
       return;
     }
+    if (this._expireIfDue(job)) return;
     if (!this._contextStillMatches(job)) {
       this._retire(job, "Control context changed; the outcome is uncertain.");
       return;
@@ -520,6 +533,7 @@ export class CommandCoordinator {
     }
     const job = this._job;
     if (this._disposed || !job?.dispatched || state?.entity_id !== job.target) return this.status;
+    if (this._expireIfDue(job)) return this.status;
     if (!this._contextStillMatches(job)) {
       this._retire(job, "Control context changed; the outcome is uncertain.");
       return this.status;

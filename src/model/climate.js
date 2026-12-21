@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { finiteNumber, normalizeConfig } from './config.js';
 import { buildSourceTelemetry } from './telemetry.js';
-import { IDENTITY_REQUIRED, registryIds, providerReadiness, resolveProvider } from '../providers/identity.js';
+import { IDENTITY_REQUIRED, registryIds, registryIdsConflict, providerReadiness, resolveProvider } from '../providers/identity.js';
 import { vthermDetails, vthermLock } from '../providers/vtherm.js';
 
 export const FEATURES = Object.freeze({ TARGET_TEMPERATURE: 1, TARGET_TEMPERATURE_RANGE: 2, FAN_MODE: 8, PRESET_MODE: 16, SWING_MODE: 32, SWING_HORIZONTAL_MODE: 512 });
@@ -22,6 +22,18 @@ export function partialRegistryKey(hass, entity) {
   return JSON.stringify([targets, registryIds(row)]);
 }
 
+// Only observation treats an omitted device ID and a null device ID alike.
+// Keep the raw fields for registry conflict checks and replacement detection.
+function lyricObservationIds(row) {
+  const ids = registryIds(row);
+  if (ids.device_id === null) delete ids.device_id;
+  return ids;
+}
+
+export function sameLyricIds(left, right) {
+  return JSON.stringify(lyricObservationIds(left)) === JSON.stringify(lyricObservationIds(right));
+}
+
 // A partial row still needs the checked target capabilities. Once the Lyric
 // label returns, verify identity separately from the capabilities of the sent request.
 export function matchesLyricIdentity(hass, entity, proof) {
@@ -29,8 +41,10 @@ export function matchesLyricIdentity(hass, entity, proof) {
   if (!proof || !row || row.entity_id !== entity) return false;
   if (!own(row, 'platform')) return proof.key === partialRegistryKey(hass, entity);
   if (row.platform !== 'lyric') return false;
-  const { visible, verified } = proof;
-  const ids = registryIds(row);
+  const { verified } = proof;
+  if (registryIdsConflict(verified, row)) return false;
+  const visible = lyricObservationIds(proof.visible);
+  const ids = lyricObservationIds(row);
   return Object.keys(visible).every(key => ids[key] === visible[key])
     && Object.keys(ids).every(key => own(visible, key) || ids[key] === verified[key]);
 }

@@ -211,6 +211,19 @@ test('baseline, stale, mismatched, malformed and unavailable observations cannot
   f.timeout(); assert.equal((await result).phase, 'uncertain'); assert.equal(f.calls.length, 1);
 });
 
+test('a delayed timeout cannot confirm an unlock from a late lock report', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const f = setup();
+  const pending = f.request();
+  f.resolve();
+  await tick();
+  now += 10001;
+  f.observe(state(false, 1));
+  assert.equal((await pending).phase, 'uncertain');
+  assert.equal(f.calls.length, 1);
+});
+
 test('disconnect, timeout and late settlement never replay; a new deliberate action is needed after recovery', async () => {
   const f = setup(), result = f.request();
   f.update({ hass: { ...f.hass, connected: false } }); assert.equal((await result).phase, 'uncertain');

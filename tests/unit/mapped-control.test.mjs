@@ -89,6 +89,18 @@ test('mapped requests dispatch exactly one switch entity and tolerate Honeywell 
   }
 });
 
+test('a late switch acknowledgement cannot confirm an earlier report while the timer is delayed', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const s = setup();
+  const pending = s.request();
+  s.observe(true, 1);
+  now += 10001;
+  s.resolve();
+  assert.equal((await pending).phase, 'uncertain');
+  assert.equal(s.calls.length, 1);
+});
+
 test('switch observation requires a valid dispatch baseline and strictly newer mapped last_updated, never climate or last_changed', async () => {
   for(const baseline of [undefined,'bad',null,stamp(0)]) {
     const s=setup();s.hass.states[target].last_updated=baseline;s.hass.states[target].last_changed=stamp(0);const result=s.request();

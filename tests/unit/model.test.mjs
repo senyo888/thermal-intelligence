@@ -371,6 +371,21 @@ test('Lyric mode evidence survives target changes only after the platform is res
   assert.equal(matchesLyricIdentity(h, entity, proof), false);
 });
 
+test('a restored Lyric label distinguishes absent device IDs from a contradictory device', () => {
+  const h = fixture();
+  const row = { entity_id: entity, platform: 'lyric', id: 'row', device_id: null };
+  h.entities = { [entity]: row };
+  const proof = { visible: { id: 'row' }, verified: { id: 'row' } };
+  assert.equal(matchesLyricIdentity(h, entity, proof), true);
+  proof.verified.device_id = 'device';
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
+  row.device_id = 'device';
+  assert.equal(matchesLyricIdentity(h, entity, proof), true);
+  delete row.device_id;
+  proof.visible.device_id = 'device';
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
+});
+
 test('a restored Lyric label cannot vouch for missing, changed or unverified identifiers', () => {
   const h = fixture();
   const proof = { visible:{ id:'row' }, verified:{ id:'row', device_id:'verified' } };

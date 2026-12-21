@@ -210,6 +210,51 @@ test("rapid requests are refused while a request or transport is unresolved", as
   assert.equal(f.coordinator.status.phase, "uncertain");
 });
 
+for (const last of ['acknowledgement', 'report', 'registry proof', 'report before deadline']) {
+  test(`a delayed timer cannot extend a request awaiting ${last}`, async t => {
+    let now = 1000;
+    t.mock.method(Date, 'now', () => now);
+    const f = setup();
+    const context = { hass: f.hass, entity: ENTITY, preview: false };
+    const ready = { ...context, model: { ready: true, temperatureKey: 'single' } };
+    f.coordinator.updateContext(ready);
+    const result = f.request();
+    const [lateTimer] = f.callbacks.values();
+    if (last === 'registry proof') {
+      f.coordinator.updateContext({ ...context, model: { ready: false, checkingLyric: true, temperatureKey: 'single' } });
+    }
+    const report = () => f.coordinator.observe(f.hass.states[ENTITY] = state(21, 1));
+    if (last === 'acknowledgement' || last === 'registry proof') report();
+    if (last !== 'acknowledgement') { f.transport.resolve(); await tick(); }
+    now += last === 'report before deadline' ? 24 : last === 'report' ? 25 : 26;
+    if (last === 'acknowledgement') { f.transport.resolve(); await tick(); }
+    else if (last === 'registry proof') f.coordinator.updateContext(ready);
+    else report();
+    const expected = last === 'report before deadline' ? 'observed' : 'uncertain';
+    assert.equal(f.coordinator.status.phase, expected);
+    lateTimer();
+    assert.equal((await result).phase, expected);
+    assert.equal(f.coordinator.busy, false);
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+test('a late report cannot release a pending transport when its timer was delayed', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const f = setup();
+  const pending = f.request();
+  now += 30;
+  assert.equal(f.coordinator.observe(state(21, 1)).phase, 'uncertain');
+  assert.equal(f.coordinator.busy, true);
+  assert.equal((await f.request()).phase, 'failed');
+  f.transport.resolve();
+  await tick();
+  assert.equal((await pending).phase, 'uncertain');
+  assert.equal(f.coordinator.busy, false);
+  assert.equal(f.calls.length, 1);
+});
+
 test("timeout after acceptance is uncertain and does not repeat the command", async () => {
   const f = setup();
   const pending = f.request();
