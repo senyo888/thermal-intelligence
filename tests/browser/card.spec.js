@@ -501,18 +501,19 @@ for (const scenario of ['failed', 'late', 'reconnect']) {
       }
       fixture.hass.entities = {};
       fixture.hass.connection.socket = {};
-      fixture.hass.callWS = () => new Promise((resolve, reject) => { window.lookup = { resolve, reject }; });
+      window.reads = [];
+      fixture.hass.callWS = () => new Promise((resolve, reject) => window.reads.push({ resolve, reject }));
       Object.assign(fixture.hass.states[id].attributes, {
         supported_features: 2, temperature: null, target_temp_low: 19, target_temp_high: 24,
       });
       fixture.configure({ ...fixture.config, adapter: scenario === 'failed' ? 'standard' : 'auto' });
       fixture.hass.entities = { [id]: { entity_id: id, platform: 'lyric' } };
       fixture.refresh();
-      if (scenario === 'failed') window.lookup.reject(new Error('Registry unavailable'));
+      if (scenario === 'failed') window.reads[0].reject(new Error('Registry unavailable'));
       else {
         fixture.hass.entities = {};
         fixture.refresh();
-        window.lookup.resolve({ entity_id: id, platform: 'generic_thermostat' });
+        window.reads[0].resolve({ entity_id: id, platform: 'generic_thermostat' });
       }
     }, scenario);
     await page.evaluate(() => fixture.cards[0]._temperature(20, 'target_temp_low'));
@@ -524,11 +525,16 @@ for (const scenario of ['failed', 'late', 'reconnect']) {
     }
     await expect(increase(page, 'target_temp_low')).toBeDisabled();
     expect(await page.evaluate(() => fixture.cards[0].model().ready)).toBe(false);
+    // Reconnect requires fresh proof, so removal supersedes its read
+    // immediately. A tentative label on first load uses the normal backoff.
+    expect(await page.evaluate(() => window.reads.length)).toBe(scenario === 'reconnect' ? 2 : 1);
     await page.clock.runFor(1000);
-    await page.evaluate(() => {
-      fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'generic_thermostat' });
-      fixture.refresh();
-    });
+    await page.evaluate(() => fixture.refresh());
+    expect(await page.evaluate(() => window.reads.length)).toBe(2);
+    await expect(increase(page, 'target_temp_low')).toBeDisabled();
+    await page.evaluate(() => window.reads[1].resolve({
+      entity_id: fixture.config.entity, platform: 'generic_thermostat',
+    }));
     await expect(increase(page, 'target_temp_low')).toBeEnabled();
     expect(await calls(page)).toEqual([]);
     await increase(page, 'target_temp_low').click();
@@ -1294,19 +1300,23 @@ for (const scenario of ['first lookup', 'row returns then disappears', 'in-place
   });
 }
 
+async function lastLyricRemovalRead(page) {
+  await page.clock.install();
+  await lyricRegistryRow(page, 'complete');
+  await page.evaluate(() => {
+    delete fixture.hass.entities[fixture.config.entity];
+    fixture.refresh();
+  });
+  for (const index of [0, 1]) {
+    await page.evaluate(index => window.reads[index].reject(Error('Unavailable')), index);
+    await page.clock.runFor((index + 1) * 1000);
+    await page.evaluate(() => fixture.refresh());
+  }
+}
+
 for (const restored of ['stays', 'disappears again']) {
   test(`Lyric registry row removal preserves the last retry when a returning partial row ${restored}`, async ({ page }) => {
-    await page.clock.install();
-    await lyricRegistryRow(page, 'complete');
-    await page.evaluate(() => {
-      delete fixture.hass.entities[fixture.config.entity];
-      fixture.refresh();
-    });
-    for (const index of [0, 1]) {
-      await page.evaluate(index => window.reads[index].reject(Error('Unavailable')), index);
-      await page.clock.runFor((index + 1) * 1000);
-      await page.evaluate(() => fixture.refresh());
-    }
+    await lastLyricRemovalRead(page);
     await page.evaluate(restored => {
       const entity_id = fixture.config.entity;
       fixture.hass.entities[entity_id] = { entity_id };
@@ -1324,6 +1334,91 @@ for (const restored of ['stays', 'disappears again']) {
     expect(await calls(page)).toEqual([]);
   });
 }
+
+for (const outcome of ['rejection', 'timeout', 'in-place removal', 'row restored']) {
+  test(`Lyric registry row removal preserves the last retry after losing a full row (${outcome})`, async ({ page }) => {
+    await lastLyricRemovalRead(page);
+    await page.evaluate(outcome => {
+      const entity_id = fixture.config.entity;
+      const row = { entity_id, platform: 'lyric' };
+      fixture.hass.entities[entity_id] = row;
+      fixture.refresh();
+      delete fixture.hass.entities[entity_id];
+      if (outcome !== 'in-place removal') fixture.refresh();
+      if (outcome === 'row restored') {
+        fixture.hass.entities[entity_id] = row;
+        fixture.refresh();
+      }
+      if (outcome !== 'timeout') window.reads[2].reject(Error('Stale read'));
+    }, outcome);
+    if (outcome === 'timeout') {
+      await page.clock.fastForward(10100);
+      await page.evaluate(() => window.reads[2].resolve({ entity_id: fixture.config.entity, platform: 'lyric' }));
+    }
+    expect(await page.evaluate(() => window.reads.length)).toBe(4);
+    await expect(increase(page)).toBeDisabled();
+    await page.evaluate(() => window.reads[3].resolve({ entity_id: fixture.config.entity, platform: 'lyric' }));
+    await expect(increase(page)).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const change of ['device change', 'card edit']) {
+  for (const outcome of ['reply', 'rejection', 'timeout']) {
+    test(`Lyric registry row removal during a required recheck after a ${change} (${outcome})`, async ({ page }) => {
+      await page.clock.install();
+      await lyricRegistryRow(page, 'complete', change === 'card edit' ? 'standard' : 'auto');
+      await page.evaluate(change => {
+        const id = fixture.config.entity;
+        if (change === 'card edit') fixture.configure({ ...fixture.config, name: 'Edited' });
+        else {
+          fixture.hass.entities[id].device_id = 'replacement';
+          fixture.refresh();
+        }
+        window.returningRow = { ...fixture.hass.entities[id] };
+        delete fixture.hass.entities[id];
+        fixture.refresh();
+        window.reads[0].reject(Error('Superseded'));
+      }, change);
+      expect(await page.evaluate(() => window.reads.length)).toBe(2);
+      await page.evaluate(outcome => {
+        const id = fixture.config.entity;
+        fixture.hass.entities[id] = window.returningRow;
+        fixture.refresh();
+        delete fixture.hass.entities[id];
+        fixture.refresh();
+        if (outcome === 'reply') window.reads[1].resolve(window.returningRow);
+        if (outcome === 'rejection') window.reads[1].reject(Error('Stale read'));
+      }, outcome);
+      if (outcome === 'timeout') await page.clock.fastForward(10100);
+      await expect(increase(page)).toBeDisabled();
+      expect(await page.evaluate(() => window.reads.length)).toBe(3);
+      await page.evaluate(() => window.reads[2].resolve(window.returningRow));
+      await expect(increase(page)).toBeEnabled();
+      expect(await calls(page)).toEqual([]);
+    });
+  }
+}
+
+test('Lyric registry row removal keeps controls paused after three failures until reconnect and fresh proof', async ({ page }) => {
+  await lastLyricRemovalRead(page);
+  await page.evaluate(() => window.reads[2].reject(Error('Unavailable')));
+  await page.clock.fastForward(5100);
+  await page.evaluate(() => fixture.refresh());
+  expect(await page.evaluate(() => window.reads.length)).toBe(3);
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => {
+    fixture.hass.connected = false;
+    fixture.refresh();
+    fixture.hass.connected = true;
+    fixture.refresh();
+  });
+  expect(await page.evaluate(() => window.reads.length)).toBe(4);
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(() => window.reads[3].resolve({ entity_id: fixture.config.entity, platform: 'lyric' }));
+  await expect(increase(page)).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+});
 
 test('Lyric registry row removal cancels an unfinished adjustment without replay', async ({ page }) => {
   await lyricRegistryRow(page, 'complete', 'standard');

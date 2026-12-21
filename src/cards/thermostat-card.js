@@ -291,10 +291,15 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // A platform change can supersede a read without changing any ID.
     // A matching Lyric label during a target-only check still uses that proof.
     const platform = registryPlatform(cached, entity);
+    const check = this._lyricTargetCheck, expected = this._requiredIdentities.get(entity);
+    // An uncached recheck can see a full Lyric row for the first time
+    // while waiting. Remember it even if Lyric was already required.
+    if (platform === 'lyric' && expected && !expected.provisional && !this._lookupPartialKey) {
+      this._lookupPlatform ??= platform;
+    }
     const changedPlatform = this._lookupPlatform
       ? partial || (platform && platform !== this._lookupPlatform)
       : this._lookupPartialKey && platform && !this._checkingTargets();
-    const check = this._lyricTargetCheck, expected = this._requiredIdentities.get(entity);
     // Even a temporary disappearance invalidates a Lyric reply. A provisional
     // label alone must not prevent a fresh standard provider from recovering.
     if (!cached && (this._lookupPlatform || this._lookupPartialKey || this._lookupRow)) this._lookupRowRemoved = true;
