@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { readLockFacts } from '../providers/lock-control.js';
+import { lyricIdentityConflict } from '../providers/identity.js';
 import { switchTimestamp } from '../model/mapped-control.js';
 
 const CHOICE_FIELDS = Object.freeze({
@@ -55,10 +56,15 @@ function context({ hass, entity, preview, contextKey, model }) {
     socket: hass?.connection?.socket,
     ready: model?.ready !== false,
     checkingLyric: model?.ready === false && model.checkingLyric === true,
+    lyricIdentity: model?.lyricIdentity ?? null,
     temperatureKey: model?.temperatureKey ?? null,
     lockReady: model?.lockReady === true,
     mapped: model?.mapped,
   };
+}
+
+function trackingLyric(job) {
+  return !!(job.lyricIdentity || job.recheckedLyric);
 }
 
 function awaitingLyricProof(value, job) {
@@ -239,13 +245,15 @@ export class CommandCoordinator {
         model: { ready: job.context.ready, lockReady: job.context.lockReady, mapped: job.context.mapped },
       }), job.kind);
     if (!same || modeChanged(job, this._context.hass?.states?.[job.target])) return false;
+    // An acknowledgement can follow a row mutation before the next hass update.
+    if (job.lyricIdentity && lyricIdentityConflict(job.lyricIdentity, this._context.hass?.entities?.[job.target])) return false;
     if (job.kind === 'mapped') {
       const states = this._context.hass?.states;
       return states?.[job.target]?.entity_id === job.target && ['on', 'off'].includes(states[job.target].state)
         && states?.[job.context.entity]?.entity_id === job.context.entity
         && !['unknown', 'unavailable'].includes(states[job.context.entity].state);
     }
-    if (job.recheckedLyric) {
+    if (trackingLyric(job)) {
       if (job.service === 'set_temperature' && job.temperatureKey !== this._context.temperatureKey) return false;
       const current = this._context.hass.states?.[job.target];
       return current?.entity_id === job.target && HVAC_MODES.has(current.state);
@@ -269,7 +277,9 @@ export class CommandCoordinator {
     }
     try {
       const result = job.validate({ entity: job.context.entity, target: job.target, service: job.service, values: job.values,
-        ...(job.recheckedLyric ? { confirmingLyric: true, temperatureKey: job.temperatureKey } : {}) });
+        ...(job.dispatched && trackingLyric(job) ? {
+          confirmingLyric: true, recheckedLyric: job.recheckedLyric === true, temperatureKey: job.temperatureKey,
+        } : {}) });
       if (result && typeof result.then === "function") {
         // An unsupported asynchronous validator must not leave an unhandled rejection.
         Promise.resolve(result).catch(() => {});
@@ -381,6 +391,7 @@ export class CommandCoordinator {
     const job = {
       context: captured, target, service, values, validate, kind, domain,
       baselineState: baseline?.state,
+      lyricIdentity: kind === 'climate' ? this._context.lyricIdentity : null,
       temperatureKey: service === 'set_temperature' ? this._context.temperatureKey : null,
       ...(kind === 'lock' ? { lockSettings: lockSettings(facts), baselineLocked: facts.locked } : {}),
       call: hass.callService.bind(hass), baseline,
@@ -477,10 +488,14 @@ export class CommandCoordinator {
   }
 
   _finishObserved(job) {
-    if (job.recheckedLyric) {
+    if (trackingLyric(job)) {
       const valid = this._validation(job).allowed;
       const current = this._context.hass?.states?.[job.target];
-      if (!valid || current?.entity_id !== job.target || job.lastTimestamp === null || timestamp(current) !== job.lastTimestamp
+      // Without a usable timestamp only the distinct snapshot we actually
+      // observed can confirm equality. Never accept a mutated baseline.
+      const distinctSnapshot = current === job.lastObservation && current !== job.baseline;
+      if (!valid || current?.entity_id !== job.target || timestamp(current) !== job.lastTimestamp
+          || (job.lastTimestamp === null && !distinctSnapshot)
           || !matches(current, job.service, job.values, job.kind)) {
         this._retire(job, 'The current thermostat report cannot confirm the request.');
         return;
@@ -539,13 +554,13 @@ export class CommandCoordinator {
       return this.status;
     }
     const nextTimestamp = job.kind === 'mapped' ? switchTimestamp(state) : timestamp(state);
-    if (job.recheckedLyric && job.observedMatch && nextTimestamp !== null && nextTimestamp === job.lastTimestamp
+    if (trackingLyric(job) && job.observedMatch && nextTimestamp !== null && nextTimestamp === job.lastTimestamp
         && !matches(state, job.service, job.values, job.kind)) {
       this._retire(job, 'Conflicting thermostat reports share the same timestamp.');
       return this.status;
     }
     if (job.kind !== 'mapped' && state === job.lastObservation
-        && !(job.recheckedLyric && nextTimestamp !== null && nextTimestamp > job.lastTimestamp)) return this.status;
+        && !(trackingLyric(job) && nextTimestamp !== null && nextTimestamp > job.lastTimestamp)) return this.status;
     if (job.kind === 'mapped' && (job.baselineTimestamp === null || nextTimestamp === null)) {
       job.observedMatch = false;
       return this.status;

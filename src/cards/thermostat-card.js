@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { bindHumidityTrack } from './humidity-track.js';
 import { normalizeConfig, snapshotDialogConfig, CARD_TYPE, EDITOR_TAG } from '../model/config.js';
-import { IDENTITY_REQUIRED, lyricPlatformConflict, registryIds, registryIdsConflict } from '../providers/identity.js';
+import { IDENTITY_REQUIRED, lyricIdentityConflict, lyricPlatformConflict, registryIds, registryIdsConflict } from '../providers/identity.js';
 import { FollowRegistry } from '../providers/follow-registry.js';
 import { pluginFollowNeeded } from '../model/follow-reading.js';
 import { buildModel, matchesLyricIdentity, sameLyricIds, partialRegistryKey, rangeRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
@@ -85,8 +85,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // verified proof just because the previous request was cancelled.
     const entity = this.config.entity;
     const current = this._hass?.entities?.[entity];
-    if (this._registryStatus === 'verified' && lyricPlatformConflict(this._identity, current)) {
-      this._invalidateIdentity(current.platform);
+    if (this._registryStatus === 'verified' && lyricIdentityConflict(this._identity, current)) {
+      this._invalidateIdentity(registryPlatform(current, entity));
     } else if (this._registryStatus === 'loading' && !this._requiredIdentities.has(entity)) {
       const row = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim()
         ? current : this._lookupRow;
@@ -139,6 +139,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const trackTemperature = checkingLyric || (this._identity?.platform === 'lyric' && model.canSet);
     this._coordinator.updateContext({ hass: this._hass, entity: this.config.entity, preview: this._isPreview(), contextKey: this._configRevision,
       model: { ready: model.ready && this._registryStatus !== 'loading', checkingLyric,
+        lyricIdentity: this._identity?.platform === 'lyric' ? this._identity : null,
         temperatureKey: trackTemperature ? temperatureKey(model) : null, lockReady: capability.allowed, mapped } });
     this._checkLockIntent(capability);
     this._checkMappedIntent(mapped);
@@ -323,7 +324,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
         this._acceptIdentity(cached);
         return;
       }
-      const conflict = lyricPlatformConflict(this._identity, cached);
+      const conflict = lyricIdentityConflict(this._identity, cached);
       // A matching full row closes the partial interval. If the platform
       // disappears again, the old interval cannot grant a range edit.
       if (this._identity.rangeKey && validCache && cached.platform === this._identity.platform
@@ -335,6 +336,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
         const partial = partialRegistryKey(hass, entity);
         if (!partial) {
           this._identity.partialKey = null;
+          // Remember IDs supplied later by the frontend, without replacing
+          // independent registry evidence or forgetting omitted fields.
+          if (validCache === 'lyric') Object.assign(this._identity.visibleIds, registryIds(cached));
           const proof = this._identity.climateProof;
           if (proof && !matchesLyricIdentity(hass, entity, proof)) {
             this._identity.climateProof = null;
@@ -350,7 +354,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
         }
       }
       this._registryStatus = 'unavailable';
-      this._invalidateIdentity(conflict ? cached.platform : null);
+      this._invalidateIdentity(conflict ? validCache : null);
     }
     // A conflicting row cannot confirm itself. Require an independent read in
     // this session, even if the row disappears or the adapter is explicit.
@@ -542,12 +546,13 @@ export class ThermalIntelligenceCard extends HTMLElement {
     return this._coordinator.request({
       hass: this._hass, entity: this.config.entity, service, values,
       preview: this._isPreview(),
-      validate: ({ values: captured, confirmingLyric, temperatureKey: originalKey }) => {
+      validate: ({ values: captured, confirmingLyric, recheckedLyric, temperatureKey: originalKey }) => {
         const model = this.model(), gate = this._guard(model);
         if (!gate.allowed) return gate;
         // A late acknowledgement may precede the next hass assignment.
         if (confirmingLyric && (!this._sameSession(this._identityContext, this._session())
-            || this._identity?.platform !== 'lyric' || !matchesLyricIdentity(this._hass, this.config.entity, this._identity.climateProof))) {
+            || this._identity?.platform !== 'lyric'
+            || (recheckedLyric && !matchesLyricIdentity(this._hass, this.config.entity, this._identity.climateProof)))) {
           return { allowed: false, reason: 'The thermostat identity changed while checking the request.' };
         }
         if (service === 'set_temperature') {

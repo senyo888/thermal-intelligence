@@ -28,12 +28,25 @@ export function lyricPlatformConflict(identity, entry) {
     && (identity.platform === 'lyric' || entry.platform === 'lyric');
 }
 
+// A replacement can keep both the entity ID and the Lyric platform. Compare
+// the current row with snapshots, never with the mutable frontend row itself.
+export function lyricIdentityConflict(identity, entry) {
+  if (lyricPlatformConflict(identity, entry)) return true;
+  if (identity?.platform !== 'lyric') return false;
+  // Losing a previously visible device is different from an optional ID
+  // that was absent all along. A partial row can also contradict the old ID.
+  if (identity.visibleIds?.device_id != null && !own(entry, 'device_id')) return true;
+  if (!entry) return false;
+  return entry.entity_id !== identity.entity_id || registryIdsConflict(identity.verifiedIds ?? identity, entry)
+    || registryIdsConflict(identity.visibleIds, entry);
+}
+
 export function resolveProvider(config, identity, currentEntry) {
   const unknown = (status, reason) => ({ kind: 'unknown', status, label: 'Provider unverified', evidence: 'No matching registry evidence', reason });
   if (!config.entity) return unknown('unconfigured', 'Select a climate entity.');
   const unverifiedVT = currentEntry?.entity_id === config.entity
     && currentEntry.platform === 'versatile_thermostat' && identity?.platform !== 'versatile_thermostat';
-  if (unverifiedVT || identity === IDENTITY_REQUIRED || lyricPlatformConflict(identity, currentEntry)) {
+  if (unverifiedVT || identity === IDENTITY_REQUIRED || lyricIdentityConflict(identity, currentEntry)) {
     return unknown('invalid', 'Controls are paused until Home Assistant verifies the thermostat provider.');
   }
   if (identity !== null && identity !== undefined) {

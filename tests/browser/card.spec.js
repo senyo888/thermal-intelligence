@@ -1040,6 +1040,158 @@ for (const scenario of [
   });
 }
 
+for (const change of ['none', 'same timestamp', 'untimed match', 'untimed contradiction', 'wrong entity',
+  'unit', 'connection', 'user', 'disconnected']) {
+  test(`Lyric late acknowledgement on a complete row after ${change}`, async ({ page }) => {
+    await page.evaluate(change => {
+      const entity_id = fixture.config.entity;
+      fixture.hass.entities = { [entity_id]: { entity_id, platform: 'lyric', device_id: 'original' } };
+      fixture.hass.connection.socket = {};
+      if (change.startsWith('untimed')) {
+        delete fixture.hass.states[entity_id].last_updated;
+        delete fixture.hass.states[entity_id].last_changed;
+      }
+      fixture.behavior = 'pending';
+      fixture.refresh();
+    }, change);
+    await increase(page).click();
+    await page.evaluate(change => {
+      const id = fixture.config.entity, states = fixture.hass.states;
+      if (change.startsWith('untimed')) {
+        states[id] = { ...states[id], attributes: { ...states[id].attributes, temperature: 21.5 } };
+        fixture.refresh();
+      } else fixture.apply(fixture.calls[0]);
+      const report = fixture.hass.states[id];
+      if (change === 'same timestamp') {
+        fixture.hass.states[id] = { ...report, attributes: { ...report.attributes, temperature: 19 } };
+        fixture.refresh();
+      }
+      if (change === 'untimed contradiction') report.attributes.temperature = 19;
+      if (change === 'wrong entity') report.entity_id = 'climate.other';
+      if (change === 'unit') fixture.hass.config.unit_system.temperature = '°F';
+      if (change === 'connection') fixture.hass.connection = { socket: {} };
+      if (change === 'user') fixture.hass.user = { id: 'other' };
+      if (change === 'disconnected') fixture.hass.connected = false;
+      fixture.pending[0].resolve();
+    }, change);
+    const expected = ['none', 'untimed match'].includes(change) ? 'observed' : 'uncertain';
+    expect(await page.evaluate(() => fixture.cards[0]._coordinator.status.phase)).toBe(expected);
+    expect(await calls(page)).toHaveLength(1);
+  });
+}
+
+for (const scenario of ['same device', 'changed device', 'early acknowledgement', 'report before change',
+  'in-place before acknowledgement', 'partial before acknowledgement', 'lost device', 'changed entry',
+  'new row', 'lookup failure', 'changed twice']) {
+  test(`Lyric complete row during a Heat adjustment with ${scenario}`, async ({ page }) => {
+    await page.evaluate(() => {
+      const entity_id = fixture.config.entity;
+      window.original = { entity_id, platform: 'lyric', device_id: 'first', config_entry_id: 'entry', id: 'row' };
+      fixture.hass.entities = { [entity_id]: { ...window.original } };
+      fixture.hass.connection.socket = {};
+      fixture.behavior = 'pending';
+      fixture.refresh();
+      window.reads = [];
+      fixture.hass.callWS = () => new Promise((resolve, reject) => window.reads.push({ resolve, reject }));
+    });
+    await increase(page).click();
+    const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+    if (scenario === 'early acknowledgement') await page.evaluate(() => fixture.pending[0].resolve());
+    await page.evaluate(scenario => {
+      const id = fixture.config.entity, row = fixture.hass.entities[id];
+      const reported = scenario === 'report before change' || scenario.endsWith('before acknowledgement');
+      if (reported) fixture.apply(fixture.calls[0]);
+      if (scenario === 'same device') fixture.hass.entities[id] = { ...row, name: 'Updated' };
+      else if (scenario === 'changed entry') row.config_entry_id = 'replacement';
+      else if (scenario === 'new row') fixture.hass.entities[id] = { ...row, id: 'other' };
+      else if (scenario === 'lost device') delete row.device_id;
+      else row.device_id = 'second';
+      if (scenario === 'partial before acknowledgement') delete row.platform;
+      if (!reported) fixture.apply(fixture.calls[0]);
+      else if (scenario === 'report before change') fixture.refresh();
+    }, scenario);
+    if (scenario !== 'early acknowledgement') await page.evaluate(() => fixture.pending[0].resolve());
+    expect(await phase()).toBe(scenario === 'same device' ? 'observed' : 'uncertain');
+    if (scenario.endsWith('before acknowledgement')) await page.evaluate(() => {
+      fixture.cards[0]._temperature(23);
+      fixture.refresh();
+    });
+    if (scenario !== 'same device') {
+      await expect(increase(page)).toBeDisabled();
+      await page.evaluate(scenario => {
+        const row = fixture.hass.entities[fixture.config.entity];
+        if (scenario === 'changed twice') {
+          row.device_id = 'third';
+          fixture.refresh();
+          window.reads[0].resolve({ ...row, device_id: 'second' });
+        } else if (scenario === 'lookup failure') window.reads[0].reject(Error('Unavailable'));
+        else window.reads[0].resolve({ ...row, platform: 'lyric' });
+      }, scenario);
+      if (scenario === 'changed twice') {
+        await expect(increase(page)).toBeDisabled();
+        await page.evaluate(() => window.reads[1].resolve({ ...fixture.hass.entities[fixture.config.entity] }));
+      }
+      if (scenario === 'lookup failure') await expect(increase(page)).toBeDisabled();
+      else await expect(increase(page)).toBeEnabled();
+      expect(await phase()).toBe('uncertain');
+    } else expect(await page.evaluate(() => window.reads.length)).toBe(0);
+    expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+      payload: { entity_id: 'climate.fixture_thermostat', temperature: 21.5 } }]);
+  });
+}
+
+for (const scenario of ['early acknowledgement', 'late acknowledgement', 'mode', 'reused state',
+  'replacement', 'late change', 'new session', 'deadline']) {
+  test(`Lyric timestamp-free report during registry verification with ${scenario}`, async ({ page }) => {
+    await page.clock.install();
+    await page.evaluate(() => {
+      const entity_id = fixture.config.entity;
+      const state = fixture.hass.states[entity_id];
+      delete state.last_updated;
+      delete state.last_changed;
+      fixture.hass.connection.socket = {};
+      fixture.hass.entities = { [entity_id]: { entity_id, id: 'row' } };
+      window.lyric = { entity_id, platform: 'lyric', id: 'row', device_id: 'first' };
+      fixture.hass.callWS = async () => ({ ...window.lyric });
+      fixture.behavior = 'pending';
+      fixture.refresh();
+    });
+    const mode = scenario === 'mode';
+    if (mode) {
+      await expand(page);
+      await card(page).locator('[data-choice="hvac_mode"]').selectOption('off');
+    } else await increase(page).click();
+    const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+    const early = scenario === 'early acknowledgement';
+    if (early) await page.evaluate(() => fixture.pending[0].resolve());
+    await page.evaluate(scenario => {
+      const id = fixture.config.entity, state = fixture.hass.states[id];
+      fixture.hass.callWS = () => new Promise(resolve => { window.prove = resolve; });
+      const next = scenario === 'reused state' ? state : { ...state, attributes: { ...state.attributes } };
+      next.attributes.supported_features |= 2;
+      if (scenario === 'mode') next.state = 'off';
+      else next.attributes.temperature = 21.5;
+      fixture.hass.states[id] = next;
+      fixture.refresh();
+    }, scenario);
+    expect(await phase()).toBe(early ? 'accepted' : 'pending');
+    if (scenario === 'deadline') await page.clock.fastForward(10001);
+    await page.evaluate(scenario => {
+      if (scenario === 'new session') { fixture.hass.connection.socket = {}; fixture.refresh(); }
+      window.prove({ ...window.lyric, device_id: scenario === 'replacement' ? 'second' : 'first' });
+    }, scenario);
+    if (!early) await page.evaluate(scenario => {
+      if (scenario === 'late change') fixture.hass.states[fixture.config.entity].attributes.temperature = 20;
+      fixture.pending[0].resolve();
+    }, scenario);
+    if (scenario === 'reused state') await page.clock.fastForward(10001);
+    const valid = ['early acknowledgement', 'late acknowledgement', 'mode'].includes(scenario);
+    expect(await phase()).toBe(valid ? 'observed' : 'uncertain');
+    expect(await calls(page)).toEqual([{ domain: 'climate', service: mode ? 'set_hvac_mode' : 'set_temperature',
+      payload: { entity_id: 'climate.fixture_thermostat', ...(mode ? { hvac_mode: 'off' } : { temperature: 21.5 }) } }]);
+  });
+}
+
 for (const scenario of ['added null', 'removed null', 'repeated changes', 'restored label',
   'absent in reply', 'new device', 'missing real device', 'changed entry']) {
   test(`Lyric absent device ID during temperature confirmation with ${scenario}`, async ({ page }) => {

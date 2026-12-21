@@ -437,6 +437,19 @@ test('Lyric range display requires verified identity, a null single target and t
   }
 });
 
+test('a conflicting complete Lyric row blocks edits before a new registry read', () => {
+  const verified = { ...lyric, device_id: 'original' };
+  const h = { ...fixture({ temperature: 20 }), entities: { [entity]: { ...verified } } };
+  assert.equal(buildModel(h, config, verified).canSet, true);
+  h.entities[entity].device_id = 'replacement';
+  for (const adapter of ['standard', 'auto']) {
+    const model = buildModel(h, { entity, adapter }, verified);
+    assert.equal(model.ready, false);
+    assert.equal(model.choices.some(choice => choice.enabled), false);
+    assert.throws(() => targetPayload(model, 'temperature', 21));
+  }
+});
+
 test('a Lyric identity conflict disables all climate choices without weakening VT readiness', () => {
   for (const [verified, replacement] of [[lyric, identity], [identity, lyric], [lyric, vtIdentity]]) {
     const h = { ...fixture({ temperature: 20 }), entities: { [entity]: replacement } };

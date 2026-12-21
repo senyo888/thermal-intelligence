@@ -686,6 +686,36 @@ test('a superseded mode observation cannot complete a request after a provider c
   assert.equal(f.calls.length, 1);
 });
 
+for (const scenario of ['new snapshot', 'early acknowledgement', 'no usable dates', 'reused baseline',
+  'unobserved replacement', 'contrary report', 'lost timestamp', 'stale timestamp', 'expired']) {
+  test(`Lyric snapshot confirmation after a recheck with ${scenario}`, async () => {
+    const f = setup();
+    const current = { hass: f.hass, entity: ENTITY, preview: false };
+    const ready = { ...current, model: { ready: true, temperatureKey: 'single' } };
+    const stamp = ['lost timestamp', 'stale timestamp'].includes(scenario) ? {} :
+      { last_updated: scenario === 'no usable dates' ? 'invalid' : undefined };
+    const baseline = f.hass.states[ENTITY] = state(19, 3, stamp);
+    f.coordinator.updateContext(ready);
+    const result = f.request();
+    f.coordinator.updateContext({ ...current, model: { ready: false, checkingLyric: true, temperatureKey: 'single' } });
+    if (scenario === 'early acknowledgement') { f.transport.resolve(); await tick(); }
+    const next = state(21, 2, scenario === 'lost timestamp' ? { last_updated: undefined } : stamp);
+    if (scenario === 'reused baseline') baseline.attributes.temperature = 21;
+    else f.hass.states[ENTITY] = next;
+    f.coordinator.observe(f.hass.states[ENTITY]);
+    assert.notEqual(f.coordinator.status.phase, 'observed');
+    if (scenario === 'expired') f.timeout();
+    f.coordinator.updateContext(ready);
+    if (scenario === 'unobserved replacement') f.hass.states[ENTITY] = { ...next };
+    if (scenario === 'contrary report') next.attributes.temperature = 18;
+    if (scenario !== 'early acknowledgement') { f.transport.resolve(); await tick(); }
+    f.timeout();
+    const valid = ['new snapshot', 'early acknowledgement', 'no usable dates'].includes(scenario);
+    assert.equal((await result).phase, valid ? 'observed' : 'uncertain');
+    assert.equal(f.calls.length, 1);
+  });
+}
+
 test('Lyric temperature verification holds only the original dispatched request until fresh proof', async () => {
   const f = setup();
   const context = { hass:f.hass, entity:ENTITY, preview:false };
