@@ -46,7 +46,10 @@ export function switchTimestamp(state) {
 }
 
 /** This is UI eligibility, not backend permission or physical-device evidence. */
-export function mappedCapability({ config, hass, proof, model, preview, attached, knownVT = false, checkingTargets = false } = {}) {
+export function mappedCapability({
+  config, hass, proof, model, preview, attached, knownVT = false,
+  checkingTargets = false, knownLyric = false, thermostatVerified = false,
+} = {}) {
   const mapping = mappedControl(config);
   const entity = mapping.item?.entity;
   const state = ownValue(hass?.states, entity);
@@ -73,11 +76,12 @@ export function mappedCapability({ config, hass, proof, model, preview, attached
   if (ownValue(hass?.states?.[config.entity], 'entity_id') !== config.entity || model?.available !== true) return result(false, 'The thermostat is unavailable or not ready.');
   if (ownValue(state, 'entity_id') !== entity || !['on', 'off'].includes(reported)) return result(false, 'The switch state is unknown, unavailable or invalid.');
   if (!serviceReady) return result(false, 'Switch On and Off services are unavailable.');
-  if (model.ready !== true) {
-    // An unchanged, independently verified switch may still report the
-    // outcome of a dispatched request. It cannot accept a new request.
-    const observe = checkingTargets === true && proof.anchor.platform === 'lyric';
-    return result(false, 'The thermostat is unavailable or not ready.', observe);
+  // The mapped pair can verify first on a configured Standard card.
+  // Only a later target recheck can preserve an already dispatched request.
+  const lyric = proof.anchor.platform === 'lyric';
+  if ((lyric || knownLyric) && (thermostatVerified !== true || checkingTargets)) {
+    return result(false, 'Waiting for Home Assistant to verify the thermostat.', lyric && checkingTargets === true);
   }
+  if (model.ready !== true) return result(false, 'The thermostat is unavailable or not ready.');
   return result(true);
 }

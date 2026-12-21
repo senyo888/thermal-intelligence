@@ -57,39 +57,215 @@ test('both explicit directions confirm the exact switch, then follow Honeywell m
   }
 });
 
-for (const timing of ['pending', 'observed']) {
-  test(`initial Lyric verification preserves ${timing} switch feedback with unchanged mapping`, async ({ page }) => {
-    await setup(page);
-    await page.evaluate(() => {
-      const id = fixture.config.entity;
-      fixture.behavior = 'pending';
-      fixture.hass.entities = {};
-      fixture.registry[id].platform = 'lyric';
-      fixture.hass.connection.socket = {};
-      // Hold the card's initial climate lookup. The mapped pair verifies independently.
-      const read = fixture.hass.callWS;
-      fixture.hass.callWS = message => {
-        if (message.entity_id !== id || window.finishClimate) return read(message);
-        return new Promise(resolve => { window.finishClimate = () => resolve(read(message)); });
-      };
-      fixture.configure({ ...fixture.config, adapter: 'standard' });
-      fixture.refresh();
+// Let the mapping verify independently while the thermostat's read is pending.
+async function pendingThermostat(page, { adapter = 'standard', partial = false, on = false, platform = 'lyric' } = {}) {
+  await setup(page, { on });
+  await page.evaluate(({ adapter, partial, platform }) => {
+    fixture.cards.pop().remove();
+    const id = fixture.config.entity;
+    fixture.registry[id].platform = platform;
+    if (partial) fixture.hass.entities[id] = { entity_id: id };
+    else delete fixture.hass.entities[id];
+    const read = fixture.hass.callWS;
+    fixture.hass.callWS = message => {
+      if (message.entity_id !== id || window.climateRead) return read(message);
+      return new Promise((resolve, reject) => {
+        window.climateRead = { resolve: overrides => resolve({ ...fixture.registry[id], ...overrides }), reject };
+      });
+    };
+    const fresh = fixture.addCard({ ...fixture.config, adapter });
+    fresh._open = true;
+    fresh.render();
+  }, { adapter, partial, platform });
+  await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('verified');
+}
+
+for (const adapter of ['auto', 'standard']) {
+  for (const partial of [false, true]) {
+    test(`initial Lyric verification holds the switch with ${adapter} and a ${partial ? 'partial' : 'missing'} row`, async ({ page }) => {
+      await pendingThermostat(page, { adapter, partial, on: partial });
+      await expect(button(page)).toBeDisabled();
+      await expect(button(page)).toHaveText(partial ? 'On' : 'Off');
+      await expect(card(page).locator('[data-mapped-reason]')).toBeVisible();
+      await page.evaluate(() => {
+        const c = fixture.cards[0];
+        c._openDialog('mapped');
+        c._submitMapped();
+      });
+      await expect(dialog(page)).toHaveCount(0);
+      expect(await calls(page)).toEqual([]);
+      await page.evaluate(() => window.climateRead.resolve());
+      await expect(button(page)).toBeEnabled();
+      await button(page).click();
+      expect(await calls(page)).toEqual([]);
+      await submit(page).click();
+      await expect(dialog(page)).toContainText('Requested switch state reported');
+      expect(await calls(page)).toEqual([{ domain: 'switch', service: partial ? 'turn_off' : 'turn_on',
+        payload: { entity_id: 'switch.fixture_aux' } }]);
     });
-    await button(page).click();
-    await submit(page).click();
-    const message = dialog(page).locator('[data-mapped-message]');
-    const finishClimate = () => page.evaluate(() => window.finishClimate());
-    if (timing === 'pending') await finishClimate();
-    await page.evaluate(() => { fixture.pending[0].resolve(); fixture.applySwitch(true); });
-    await expect(message).toContainText('Requested switch state reported');
-    if (timing === 'observed') {
-      await finishClimate();
-      await expect.poll(() => page.evaluate(() => fixture.cards[0].model().provider.evidence)).toContain('lyric');
-      await expect(message).toContainText('Requested switch state reported');
+  }
+}
+
+for (const outcome of ['rejection', 'timeout', 'provider conflict', 'device conflict', 'VT']) {
+  test(`initial Lyric verification holds the switch after ${outcome}`, async ({ page }) => {
+    await page.clock.install();
+    await pendingThermostat(page, { partial: true });
+    if (outcome === 'timeout') await page.clock.fastForward(10100);
+    await page.evaluate(outcome => {
+      if (outcome === 'rejection') window.climateRead.reject(Error('Unavailable'));
+      else if (outcome === 'provider conflict') window.climateRead.resolve({ platform: 'generic_thermostat' });
+      else if (outcome === 'device conflict') window.climateRead.resolve({ device_id: 'replacement' });
+      else if (outcome === 'VT') window.climateRead.resolve({ platform: 'versatile_thermostat' });
+      else window.climateRead.resolve();
+    }, outcome);
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(() => {
+      const c = fixture.cards[0];
+      c._openDialog('mapped');
+      c._submitMapped();
+    });
+    expect(await calls(page)).toEqual([]);
+    if (outcome === 'rejection' || outcome === 'timeout') {
+      await page.clock.fastForward(1100);
+      await page.evaluate(() => fixture.refresh());
+      await expect(button(page)).toBeEnabled();
+      expect(await calls(page)).toEqual([]);
     }
-    expect(await calls(page)).toEqual([{ domain: 'switch', service: 'turn_on', payload: { entity_id: 'switch.fixture_aux' } }]);
   });
 }
+
+for (const change of ['socket', 'user']) {
+  test(`a new ${change} cannot pair a fresh switch lookup with the previous Lyric verification`, async ({ page }) => {
+    await pendingThermostat(page);
+    await page.evaluate(() => window.climateRead.resolve());
+    await expect(button(page)).toBeEnabled();
+    await page.evaluate(change => {
+      // The session can change in place before the next hass assignment.
+      if (change === 'socket') fixture.hass.connection.socket = {};
+      else fixture.hass.user.id = 'other-user';
+      fixture.cards[0].render();
+    }, change);
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('verified');
+    await page.evaluate(() => fixture.cards[0].render());
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(() => {
+      window.climateRead = null;
+      fixture.refresh();
+    });
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(() => window.climateRead.resolve());
+    await expect(button(page)).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test('a superseded first Lyric reply cannot enable a mapped switch after reconnect', async ({ page }) => {
+  await pendingThermostat(page);
+  await page.evaluate(() => {
+    const old = window.climateRead;
+    window.climateRead = null;
+    fixture.hass.connection.socket = {};
+    fixture.refresh();
+    old.resolve();
+  });
+  await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('verified');
+  await expect(button(page)).toBeDisabled();
+  await page.evaluate(() => window.climateRead.resolve());
+  await expect(button(page)).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const reply of ['generic_thermostat', 'lyric', 'versatile_thermostat', 'rejected']) {
+  test(`a mapped registry reload cannot bypass initial Lyric verification before a ${reply} response`, async ({ page }) => {
+    await pendingThermostat(page, { partial: true });
+    await page.evaluate(() => {
+      fixture.registry[fixture.config.entity].platform = 'generic_thermostat';
+      for (const notify of fixture.registryListeners) {
+        notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+      }
+    });
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.anchor?.platform)).toBe('generic_thermostat');
+    await page.evaluate(() => fixture.cards[0].render());
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(reply => {
+      const c = fixture.cards[0];
+      c._openDialog('mapped');
+      c._submitMapped();
+      if (reply === 'rejected') window.climateRead.reject(Error('Unavailable'));
+      else window.climateRead.resolve({ platform: reply });
+    }, reply);
+    if (reply === 'generic_thermostat') await expect(button(page)).toBeEnabled();
+    else await expect(button(page)).toBeDisabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const reply of ['matching', 'conflicting', 'timeout', 'rejection']) {
+  test(`a complete Lyric row arriving during initial switch verification with ${reply}`, async ({ page }) => {
+    await page.clock.install();
+    await pendingThermostat(page);
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.hass.entities[id] = { ...fixture.registry[id] };
+      fixture.refresh();
+    });
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('verified');
+    await expect(button(page)).toBeDisabled();
+    if (reply === 'timeout') await page.clock.fastForward(10100);
+    await page.evaluate(reply => {
+      if (reply === 'rejection') window.climateRead.reject(Error('Unavailable'));
+      else if (reply === 'conflicting') window.climateRead.resolve({ platform: 'generic_thermostat' });
+      else window.climateRead.resolve();
+    }, reply);
+    // A complete matching frontend row can verify a first lookup after a
+    // read failure. A timeout or conflict requires a new independent check.
+    if (reply === 'matching' || reply === 'rejection') await expect(button(page)).toBeEnabled();
+    else await expect(button(page)).toBeDisabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const transition of ['card edit', 'socket', 'user']) {
+  test(`a Lyric mapping seen before a ${transition} recheck still requires current thermostat evidence`, async ({ page }) => {
+    await pendingThermostat(page, { platform: 'honeywell' });
+    await page.evaluate(() => window.climateRead.resolve());
+    await expect(button(page)).toBeEnabled();
+    await page.evaluate(transition => {
+      fixture.registry[fixture.config.entity].platform = 'lyric';
+      if (transition === 'card edit') {
+        for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+      } else {
+        if (transition === 'socket') fixture.hass.connection.socket = {};
+        else fixture.hass.user.id = 'other-user';
+        fixture.cards[0].render();
+      }
+    }, transition);
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.anchor?.platform)).toBe('lyric');
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(transition => {
+      window.climateRead = null;
+      if (transition === 'card edit') fixture.configure({ ...fixture.config, adapter: 'standard', name: 'Edited' });
+      else fixture.refresh();
+      fixture.registry[fixture.config.entity].platform = 'generic_thermostat';
+      for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+    }, transition);
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.anchor?.platform)).toBe('generic_thermostat');
+    await page.evaluate(() => fixture.cards[0].render());
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(() => window.climateRead.resolve());
+    await expect(button(page)).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test('an independent standard switch stays usable while a non-Lyric provider loads', async ({ page }) => {
+  await pendingThermostat(page, { platform: 'honeywell' });
+  await button(page).click();
+  await submit(page).click();
+  await page.evaluate(() => window.climateRead.resolve());
+  await expect(dialog(page)).toContainText('Requested switch state reported');
+  expect(await calls(page)).toEqual([{ domain: 'switch', service: 'turn_on', payload: { entity_id: 'switch.fixture_aux' } }]);
+});
 
 for (const change of ['add null', 'remove null', 'reported earlier', 'changed anchor', 'replacement VT']) {
   test(`Lyric repeated target checks during a switch request with ${change}`, async ({ page }) => {

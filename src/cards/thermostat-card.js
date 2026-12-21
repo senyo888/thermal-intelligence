@@ -70,6 +70,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._scheduleRender();
     } });
     this._followRegistry = new FollowRegistry(() => this._scheduleRender());
+    this._mappedLyricAnchors = new Set();
     this._mappedRegistry = new MappedRegistry(() => { this._updateContext(); this._scheduleRender(); });
   }
   static getStubConfig(hass, entities = [], fallback = []) {
@@ -170,9 +171,19 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _mappedCapability(model = this.model()) {
     const proof = this._mappedRegistry.sync(this._hass, this.config, this.isConnected);
     const checkingTargets = this._checkingTargets();
-    const conflict = this._registryStatus === 'verified' && proof.status === 'verified'
+    const verified = this._registryStatus === 'verified';
+    const conflict = verified && proof.status === 'verified'
       && (lyricPlatformConflict(this._identity, proof.anchor) || registryIdsConflict(this._identity.verifiedIds, proof.anchor));
+    const agreed = verified && proof.status === 'verified' && !conflict
+      && this._identity.platform === proof.anchor.platform && this._sameSession(this._identityContext, this._session());
+    // A mapping refresh can change the reported platform before the
+    // thermostat lookup finishes. Retain only the need for verification
+    // until both current checks agree on a replacement provider.
+    const entity = this.config.entity;
+    if (proof.anchor?.platform === 'lyric') this._mappedLyricAnchors.add(entity);
+    else if (agreed) this._mappedLyricAnchors.delete(entity);
     return mappedCapability({ config:this.config, hass:this._hass, proof:conflict ? null : proof, model, checkingTargets,
+      knownLyric: this._mappedLyricAnchors.has(entity), thermostatVerified: agreed,
       preview:this._isPreview(), attached:this.isConnected, knownVT:this._knownVT.has(this.config.entity) });
   }
   _lockCapability() {

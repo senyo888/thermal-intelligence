@@ -78,6 +78,43 @@ test('eligibility allows Off without temperature data, but refuses VT, unregiste
   for(const change of [{preview:true},{attached:false},{knownVT:true}]) assert.equal(mappedCapability({config:s.c,hass:s.hass,proof:s.p,model:s.model,preview:false,attached:true,...change}).allowed,false);
 });
 
+test('a verified Lyric switch mapping alone cannot authorise dispatch on a configured Standard card', async () => {
+  const s = setup();
+  s.c.adapter = 'standard';
+  s.model.provider.status = 'configured';
+  s.p.anchor.platform = 'lyric';
+  s.update();
+  assert.equal(s.cap().reported, 'off');
+  assert.equal(s.cap().observationOnly, false);
+  const request = s.request();
+  assert.deepEqual(s.calls, []);
+  assert.equal((await request).phase, 'failed');
+});
+
+test('a replacement mapped provider cannot inherit permission or feedback from pending Lyric verification', () => {
+  const s = setup();
+  const pending = mappedCapability({ config:s.c, hass:s.hass, proof:s.p, model:s.model,
+    preview:false, attached:true, knownLyric:true, checkingTargets:true });
+  assert.equal(pending.allowed, false);
+  assert.equal(pending.observationOnly, false);
+  assert.equal(s.cap().allowed, true);
+});
+
+test('a Lyric recheck allows only observation of the same eligible switch', () => {
+  const s = setup();
+  s.p.anchor.platform = 'lyric';
+  const check = options => mappedCapability({ config:s.c, hass:s.hass, proof:s.p, model:s.model,
+    preview:false, attached:true, ...options });
+  const verified = check({ thermostatVerified:true });
+  assert.equal(verified.allowed, true);
+  const pending = check({ checkingTargets:true });
+  assert.equal(pending.allowed, false);
+  assert.equal(pending.observationOnly, true);
+  assert.equal(pending.identityKey, verified.identityKey);
+  s.hass.states[target].state = 'unavailable';
+  assert.equal(check({ checkingTargets:true }).observationOnly, false);
+});
+
 test('mapped requests dispatch exactly one switch entity and tolerate Honeywell mode effects in either state/ack order', async () => {
   for(const on of [true,false]) for(const stateFirst of [true,false]) {
     const s=setup();s.hass.states[target]=switchState(!on);s.update();const result=s.request({on});
