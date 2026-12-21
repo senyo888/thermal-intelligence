@@ -597,10 +597,10 @@ test('changing mode retires displayed target confirmation without rewriting its 
   assert.equal(f.calls.length, 1);
 });
 
-test('a pending identity check only defers an already dispatched mode, without extending its deadline', async () => {
+test('without target evidence an identity check only defers a dispatched mode under its original deadline', async () => {
   const f = setup();
   const mode = { service: 'set_hvac_mode', values: { hvac_mode: 'off' } };
-  const checking = { hass: f.hass, entity: ENTITY, preview: false, model: { ready: false, checkingMode: true } };
+  const checking = { hass: f.hass, entity: ENTITY, preview: false, model: { ready: false, checkingLyric: true } };
   const result = f.request(mode);
   const [timer] = f.callbacks.keys();
   f.coordinator.updateContext(checking);
@@ -626,7 +626,7 @@ test('a superseded mode observation cannot complete a request after a provider c
   const f = setup();
   const result = f.request({ service: 'set_hvac_mode', values: { hvac_mode: 'off' } });
   const current = { hass: f.hass, entity: ENTITY, preview: false };
-  f.coordinator.updateContext({ ...current, model: { ready: false, checkingMode: true } });
+  f.coordinator.updateContext({ ...current, model: { ready: false, checkingLyric: true } });
   for (const [mode, time] of [['off', 1], ['heat', 2], ['off', 1]]) {
     f.hass.states[ENTITY] = state(19, time, { state: mode });
     f.coordinator.observe(f.hass.states[ENTITY]);
@@ -639,4 +639,52 @@ test('a superseded mode observation cannot complete a request after a provider c
   f.coordinator.observe(f.hass.states[ENTITY]);
   assert.equal((await result).phase, 'observed');
   assert.equal(f.calls.length, 1);
+});
+
+test('Lyric temperature verification holds only the original dispatched request until fresh proof', async () => {
+  const f = setup();
+  const context = { hass:f.hass, entity:ENTITY, preview:false };
+  const key = 'single';
+  const verified = { ...context, model:{ ready:true, temperatureKey:key } };
+  const checking = { ...context, model:{ ready:false, checkingLyric:true, temperatureKey:key } };
+  f.coordinator.updateContext(verified);
+  const result = f.request();
+  const timers = [...f.callbacks.keys()];
+  f.coordinator.updateContext(checking);
+  f.hass.states[ENTITY] = state(21, 1);
+  f.coordinator.observe(f.hass.states[ENTITY]);
+  f.transport.resolve();
+  await tick();
+  assert.equal(f.coordinator.status.phase, 'accepted');
+  assert.equal((await f.request()).phase, 'failed');
+  assert.deepEqual([...f.callbacks.keys()], timers);
+  f.coordinator.updateContext(verified);
+  assert.equal((await result).phase, 'observed');
+  assert.equal(f.calls.length, 1);
+  f.coordinator.updateContext(checking);
+  assert.equal((await f.request()).phase, 'failed');
+  assert.equal(f.calls.length, 1);
+});
+
+test('Lyric temperature verification rejects conflicting reports and changed target semantics', async () => {
+  for (const change of ['shape', 'contradiction', 'deadline', 'late validation']) {
+    const f = setup();
+    const context = { hass:f.hass, entity:ENTITY, preview:false };
+    const verified = { ...context, model:{ ready:true, temperatureKey:'single' } };
+    f.coordinator.updateContext(verified);
+    let allowed = true;
+    const result = f.request({ validate:() => ({ allowed }) });
+    f.coordinator.updateContext({ ...context, model:{ ready:false, checkingLyric:true, temperatureKey:'single' } });
+    f.hass.states[ENTITY] = state(21, 1);
+    f.coordinator.observe(f.hass.states[ENTITY]);
+    if (change === 'contradiction') f.coordinator.observe(state(20, 1));
+    if (change === 'shape') verified.model.temperatureKey = 'range';
+    if (change === 'deadline') f.timeout();
+    f.coordinator.updateContext(verified);
+    if (change === 'late validation') allowed = false;
+    f.transport.resolve();
+    await tick();
+    assert.equal((await result).phase, 'uncertain', change);
+    assert.equal(f.calls.length, 1);
+  }
 });

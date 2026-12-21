@@ -4,7 +4,7 @@ import { normalizeConfig, snapshotDialogConfig, CARD_TYPE, EDITOR_TAG } from '..
 import { IDENTITY_REQUIRED, lyricPlatformConflict, registryIds, registryIdsConflict } from '../providers/identity.js';
 import { FollowRegistry } from '../providers/follow-registry.js';
 import { pluginFollowNeeded } from '../model/follow-reading.js';
-import { buildModel, matchesLyricMode, partialRegistryKey, rangeRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
+import { buildModel, matchesLyricIdentity, partialRegistryKey, rangeRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
 import { CommandCoordinator } from '../commands/coordinator.js';
 import { styles, mappedControlStyles, expandedStyles } from './styles.js';
 import { selectHeaderIcons } from '../model/header-icons.js';
@@ -25,6 +25,15 @@ const format = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined
 const REGISTRY_TIMEOUT_MS = 10000;
 const REGISTRY_TIMEOUT = Symbol('Registry read timed out');
 const registryKey = row => JSON.stringify(registryIds(row));
+const registryPlatform = (row, entity) => row?.entity_id === entity && typeof row.platform === 'string' && row.platform.trim()
+  ? row.platform : null;
+// Preserve the meaning of an already sent target through an identity check.
+// Values themselves can change as the thermostat reports the requested target.
+function temperatureKey(model) {
+  if (!model.keys.length || !model.keys.every(key => Number.isFinite(model.targets[key]))) return null;
+  return JSON.stringify([model.state, model.attrs.preset_mode, model.unit, model.min, model.max, model.step, model.keys]);
+}
+
 const previewHosts = new Set(['hui-card-preview', 'hui-dialog-edit-card', 'hui-dialog-create-card', 'hui-card-element-editor']);
 
 export class ThermalIntelligenceCard extends HTMLElement {
@@ -113,17 +122,19 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if(this._featureLookup&&(!this._guard(model).allowed||model.vtReadings.find(row=>row.vtKey==='auto_start_stop')?.status!=='available'))this._featureLookup=null;
     const capability = this._lockCapability();
     const mapped = this._mappedCapability(model);
-    const checkingMode = this._checkingTargets() && !!this._lyricTargetCheck.modeIdentity
+    const checkingLyric = this._checkingTargets() && !!this._lyricTargetCheck.climateIdentity
       && this.isConnected && model.available && this._hass.states?.[this.config.entity]?.entity_id === this.config.entity;
+    const trackTemperature = checkingLyric || (this._identity?.platform === 'lyric' && model.canSet);
     this._coordinator.updateContext({ hass: this._hass, entity: this.config.entity, preview: this._isPreview(), contextKey: this._configRevision,
-      model: { ready: model.ready && this._registryStatus !== 'loading', checkingMode, lockReady: capability.allowed, mapped } });
+      model: { ready: model.ready && this._registryStatus !== 'loading', checkingLyric,
+        temperatureKey: trackTemperature ? temperatureKey(model) : null, lockReady: capability.allowed, mapped } });
     this._checkLockIntent(capability);
     this._checkMappedIntent(mapped);
   }
   _checkingTargets() {
     const check = this._lyricTargetCheck, entity = this.config.entity;
     if (this._registryStatus !== 'loading' || !check || check.candidate !== this._requiredIdentities.get(entity)) return false;
-    return check.modeIdentity ? matchesLyricMode(this._hass, entity, check.modeIdentity)
+    return check.climateIdentity ? matchesLyricIdentity(this._hass, entity, check.climateIdentity)
       : this._lookupPartialKey === partialRegistryKey(this._hass, entity);
   }
   _mappedCapability(model = this.model()) {
@@ -234,17 +245,25 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _queueIdentityChange(partial, cached) {
     const entity = this.config.entity;
     const changedIds = cached?.entity_id === entity && registryIdsConflict(this._lookupIds, cached);
-    const changedTargetsOrIds = partial && this._lookupPartialKey && partial !== this._lookupPartialKey;
-    if (!changedIds && !changedTargetsOrIds) return false;
+    const changedPartial = partial && this._lookupPartialKey && partial !== this._lookupPartialKey;
+    // A platform change can supersede a read without changing any ID.
+    // A matching Lyric label during a target-only check still uses that proof.
+    const platform = registryPlatform(cached, entity);
+    const changedPlatform = this._lookupPlatform
+      ? partial || (platform && platform !== this._lookupPlatform)
+      : this._lookupPartialKey && platform && !this._checkingTargets();
+    if (!changedIds && !changedPartial && !changedPlatform) return false;
     const check = this._lyricTargetCheck, expected = this._requiredIdentities.get(entity);
-    if (!changedIds && check?.modeIdentity && check.candidate === expected
-        && registryKey(check.modeIdentity.visible) === registryKey(cached)) {
+    if (changedPartial && !changedIds && !changedPlatform && check && check.candidate === expected) {
+      // A mapped switch has its own identity and observation gate. It may
+      // remain eligible even when climate evidence cannot be carried forward.
       this._lookupPartialKey = partial;
       this._lookupRange = this._partialRange();
-      check.modeIdentity.key = partial;
-    } else if (typeof cached.platform === 'string' && cached.platform.trim()) {
-      // A replacement can restore or change the platform at the same time.
-      this._invalidateIdentity(cached.platform);
+      if (check.climateIdentity && registryKey(check.climateIdentity.visible) === registryKey(cached)) {
+        check.climateIdentity.key = partial;
+      } else check.climateIdentity = null;
+    } else if (platform) {
+      this._invalidateIdentity(platform);
     } else {
       // A new ID requires independent proof, even if the original row returns.
       this._invalidateIdentity(expected?.platform ?? null, expected);
@@ -257,9 +276,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const entity = this.config.entity;
     this._queueIdentityChange(partialRegistryKey(this._hass, entity), this._hass.entities?.[entity]);
     if (!this._readAgain) return false;
-    // Collapse changes during one read into a single fresh lookup. Only
-    // target changes with unchanged proof may carry a pending mode forward.
-    const continuation = this._checkingTargets() ? this._lyricTargetCheck.modeIdentity : null;
+    // Keep a switch-only check distinct from a verified climate observation.
+    const continuation = this._checkingTargets() ? this._lyricTargetCheck : null;
     this._registryStatus = 'unavailable';
     this._refreshIdentity({ continuation });
     this._updateContext(); this._scheduleRender();
@@ -275,9 +293,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._registryKey = key; this._registryAttempts = 0; this._registryRetryAt = 0; this._registryStatus = 'idle';
     }
     const cached = hass.entities?.[entity];
-    const validCache = cached?.entity_id === entity && typeof cached.platform === 'string' && cached.platform.trim();
+    const validCache = registryPlatform(cached, entity);
     const cachedVT = validCache && cached.platform === 'versatile_thermostat';
-    let checkingTargets = !!continuation, modeIdentity = continuation;
+    let checkingTargets = !!continuation, climateIdentity = continuation?.climateIdentity ?? null;
     if (this._registryStatus === 'verified') {
       if (cachedVT && this._identity.platform !== 'versatile_thermostat' && this._identity.platform !== 'lyric') {
         this._acceptIdentity(cached);
@@ -295,18 +313,18 @@ export class ThermalIntelligenceCard extends HTMLElement {
         const partial = partialRegistryKey(hass, entity);
         if (!partial) {
           this._identity.partialKey = null;
-          const proof = this._identity.modeProof;
-          if (proof && !matchesLyricMode(hass, entity, proof)) {
-            this._identity.modeProof = null;
+          const proof = this._identity.climateProof;
+          if (proof && !matchesLyricIdentity(hass, entity, proof)) {
+            this._identity.climateProof = null;
             this._coordinator.cancel('Thermostat identity changed. The previous outcome is uncertain.', { kind: 'climate' });
           }
         }
         if (!partial || (partial === this._identity.partialKey && !recheckRange)) return;
         // The mapped registry independently retires a changed anchor or switch.
         checkingTargets = this._identity.partialKey !== null;
-        // Keep mode evidence only for the same independently verified thermostat.
+        // Keep climate evidence only for the same independently verified thermostat.
         if (checkingTargets && this._identity.partialIds === registryKey(cached)) {
-          modeIdentity = { visible: registryIds(cached), verified: this._identity.verifiedIds, key: partial };
+          climateIdentity = { visible: registryIds(cached), verified: this._identity.verifiedIds, key: partial };
         }
       }
       this._registryStatus = 'unavailable';
@@ -364,9 +382,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
       return row?.entity_id === entity && row.platform === 'versatile_thermostat' ? row : null;
     };
     this._lookupRow = null;
-    this._lookupPartialKey = continuation?.key ?? partial;
+    this._lookupPlatform = validCache;
+    this._lookupPartialKey = climateIdentity?.key ?? partial;
     this._lookupRange = this._partialRange();
-    this._lyricTargetCheck = checkingTargets ? { candidate: expected, modeIdentity } : null;
+    this._lyricTargetCheck = checkingTargets ? { candidate: expected, climateIdentity } : null;
     this._lookupIds = registryIds(cached);
     const token = ++this._identityToken; this._registryStatus = 'loading';
     // Do not let an unanswered socket request hold a queued check forever.
@@ -447,8 +466,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _acceptIdentity(entry) {
     const rechecking = this._registryStatus === 'loading' && this._lyricTargetCheck;
-    const sameLyric = entry.platform === 'lyric' && rechecking?.modeIdentity && this._checkingTargets()
-      && registryKey(rechecking.modeIdentity.verified) === registryKey(entry);
+    const sameLyric = entry.platform === 'lyric' && rechecking?.climateIdentity && this._checkingTargets()
+      && registryKey(rechecking.climateIdentity.verified) === registryKey(entry);
     if (!sameLyric && this._identity?.platform !== entry.platform
         && (rechecking || ['versatile_thermostat', 'lyric'].includes(entry.platform))) {
       this._coordinator.cancel('Thermostat provider changed. The previous outcome is uncertain.', { kind: 'climate' });
@@ -461,7 +480,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if (entry.platform === 'lyric') {
       // Restoring the same platform label does not replace an independently
       // verified thermostat. Keep its evidence separate from the read trigger.
-      this._identity.modeProof = sameLyric ? rechecking.modeIdentity : null;
+      this._identity.climateProof = sameLyric ? rechecking.climateIdentity : null;
       this._identity.partialKey = partialRegistryKey(this._hass, entry.entity_id);
     } else if (entry.platform !== 'versatile_thermostat') {
       this._identity.rangeKey = rangeRegistryKey(this._hass, entry.entity_id);
@@ -499,15 +518,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
     return this._coordinator.request({
       hass: this._hass, entity: this.config.entity, service, values,
       preview: this._isPreview(),
-      validate: ({ values: captured, confirmingMode }) => {
+      validate: ({ values: captured, confirmingLyric, temperatureKey: originalKey }) => {
         const model = this.model(), gate = this._guard(model);
         if (!gate.allowed) return gate;
         // A late acknowledgement may precede the next hass assignment.
-        if (confirmingMode && (!this._sameSession(this._identityContext, this._session())
-            || this._identity?.platform !== 'lyric' || !matchesLyricMode(this._hass, this.config.entity, this._identity.modeProof))) {
-          return { allowed: false, reason: 'The thermostat identity changed while checking the mode.' };
+        if (confirmingLyric && (!this._sameSession(this._identityContext, this._session())
+            || this._identity?.platform !== 'lyric' || !matchesLyricIdentity(this._hass, this.config.entity, this._identity.climateProof))) {
+          return { allowed: false, reason: 'The thermostat identity changed while checking the request.' };
         }
         if (service === 'set_temperature') {
+          if (confirmingLyric && originalKey !== temperatureKey(model)) return { allowed: false };
           const keys = Object.keys(captured);
           const valid = model.canSet && keys.length === model.keys.length && keys.every(key => model.keys.includes(key)
             && captured[key] >= model.min && captured[key] <= model.max && Math.abs(quantize(captured[key], model.min, model.max, model.step) - captured[key]) < 1e-8)

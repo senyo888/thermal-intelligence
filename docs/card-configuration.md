@@ -204,7 +204,9 @@ If a thermostat using the standard climate adapter changes to or from Lyric unde
 
 If Home Assistant lists a Lyric thermostat without naming the integration, the card checks the registry again. A confirmed replacement can then use its own temperature controls without a reconnect.
 
-In the development build, each thermostat registry check waits up to ten seconds. If it times out, controls stay paused until a fresh check confirms the thermostat. The card ignores late replies. If the device changes during a check, TI checks the new device once the earlier check finishes or times out. After three failed checks, reconnect to try again.
+In the development build, each thermostat registry check waits up to ten seconds. If it times out, controls stay paused until a fresh check confirms the thermostat. The card ignores late replies. If a device identifier changes or Home Assistant restores a missing integration name during reconnect, TI checks the latest entry once the earlier check finishes or times out. The discarded result does not count as a failed check. After three failed checks, reconnect to try again.
+
+If the thermostat changes which temperature controls it offers while a request is pending, TI can still show **Setting observed** after it verifies the same Lyric thermostat. The requested mode or target must still be valid. If the result is uncertain, check the current setting before trying again. TI never repeats the request.
 
 If you replace a Lyric thermostat with one that only accepts a range, the card can check again when Home Assistant announces the replacement. If Heat or Cool still shows no editable targets, open the thermostat overview once the previous request has finished. The card checks the registry again when the integration name is missing. Opening the overview sends no thermostat command.
 

@@ -54,15 +54,22 @@ function context({ hass, entity, preview, contextKey, model }) {
     connection: hass?.connection,
     socket: hass?.connection?.socket,
     ready: model?.ready !== false,
-    checkingMode: model?.ready === false && model.checkingMode === true,
+    checkingLyric: model?.ready === false && model.checkingLyric === true,
+    temperatureKey: model?.temperatureKey ?? null,
     lockReady: model?.lockReady === true,
     mapped: model?.mapped,
   };
 }
 
+function awaitingLyricProof(value, job) {
+  if (!value?.checkingLyric || !job) return false;
+  if (job.service === 'set_hvac_mode') return true;
+  return job.service === 'set_temperature' && !!job.temperatureKey && job.temperatureKey === value.temperatureKey;
+}
+
 function usable(value, kind = 'climate', observing = null) {
   const mapped = value.mapped?.allowed === true || (observing && value.mapped?.observationOnly === true);
-  const climate = value.ready || (value.checkingMode && observing?.service === 'set_hvac_mode');
+  const climate = value.ready || awaitingLyricProof(value, observing);
   return value.connected && !value.preview && (kind === 'lock' ? value.lockReady && value.admin : kind === 'mapped' ? mapped : climate)
     && typeof value.user === "string" && value.user.length > 0
     && value.connection !== null && typeof value.connection === "object";
@@ -221,7 +228,8 @@ export class CommandCoordinator {
         && states?.[job.context.entity]?.entity_id === job.context.entity
         && !['unknown', 'unavailable'].includes(states[job.context.entity].state);
     }
-    if (job.recheckedMode) {
+    if (job.recheckedLyric) {
+      if (job.service === 'set_temperature' && job.temperatureKey !== this._context.temperatureKey) return false;
       const current = this._context.hass.states?.[job.target];
       return current?.entity_id === job.target && HVAC_MODES.has(current.state);
     }
@@ -244,7 +252,7 @@ export class CommandCoordinator {
     }
     try {
       const result = job.validate({ entity: job.context.entity, target: job.target, service: job.service, values: job.values,
-        ...(job.recheckedMode ? { confirmingMode: true } : {}) });
+        ...(job.recheckedLyric ? { confirmingLyric: true, temperatureKey: job.temperatureKey } : {}) });
       if (result && typeof result.then === "function") {
         // An unsupported asynchronous validator must not leave an unhandled rejection.
         Promise.resolve(result).catch(() => {});
@@ -267,9 +275,9 @@ export class CommandCoordinator {
     this._context = context({ hass, entity, preview, contextKey, model });
     if (this._job && !this._contextStillMatches(this._job)) {
       this._retire(this._job, "Control context changed; the outcome is uncertain.");
-    } else if (this._job?.service === 'set_hvac_mode' && this._context.checkingMode) {
-      this._job.recheckedMode = true;
-    } else if (previous?.checkingMode && this._job?.recheckedMode) {
+    } else if (awaitingLyricProof(this._context, this._job)) {
+      this._job.recheckedLyric = true;
+    } else if (previous?.checkingLyric && this._job?.recheckedLyric) {
       // Reconcile the latest report only after the card confirms the same thermostat.
       const job = this._job;
       this.observe(hass.states?.[job.target]);
@@ -355,6 +363,7 @@ export class CommandCoordinator {
     const job = {
       context: captured, target, service, values, validate, kind, domain,
       baselineState: baseline?.state,
+      temperatureKey: service === 'set_temperature' ? this._context.temperatureKey : null,
       ...(kind === 'lock' ? { lockSettings: lockSettings(facts), baselineLocked: facts.locked } : {}),
       call: hass.callService.bind(hass), baseline,
       lastObservation: baseline, lastTimestamp: kind === 'mapped' ? switchTimestamp(baseline) : timestamp(baseline),
@@ -396,7 +405,7 @@ export class CommandCoordinator {
       job.timer = this._setTimer(() => {
         const message = job.accepted
           ? "Request accepted, but the setting was not observed before timeout. It will not be repeated."
-          : job.observedMatch && !this._checkingMode(job)
+          : job.observedMatch && !awaitingLyricProof(this._context, job)
             ? "A matching setting was observed, but the service response is missing. The request will not be repeated."
             : "The request outcome is uncertain. It will not be repeated.";
         this._finish(job, "uncertain", message);
@@ -455,17 +464,13 @@ export class CommandCoordinator {
       : 'Setting observed. This does not establish physical heating.';
   }
 
-  _checkingMode(job) {
-    return job.service === 'set_hvac_mode' && this._context.checkingMode;
-  }
-
   _finishObserved(job) {
-    if (job.recheckedMode) {
+    if (job.recheckedLyric) {
       const valid = this._validation(job).allowed;
       const current = this._context.hass?.states?.[job.target];
-      if (!valid || current?.entity_id !== job.target || timestamp(current) !== job.lastTimestamp
+      if (!valid || current?.entity_id !== job.target || job.lastTimestamp === null || timestamp(current) !== job.lastTimestamp
           || !matches(current, job.service, job.values, job.kind)) {
-        this._retire(job, 'The current thermostat report cannot confirm the mode change.');
+        this._retire(job, 'The current thermostat report cannot confirm the request.');
         return;
       }
     }
@@ -494,7 +499,7 @@ export class CommandCoordinator {
       this.observe(this._context.hass?.states?.[job.target]);
       if (this._job !== job) return;
     }
-    if (job.observedMatch && !this._checkingMode(job)) {
+    if (job.observedMatch && !awaitingLyricProof(this._context, job)) {
       this._finishObserved(job);
     } else {
       this._publish("accepted", "Request accepted; waiting for the setting to be observed.", job);
@@ -520,13 +525,13 @@ export class CommandCoordinator {
       return this.status;
     }
     const nextTimestamp = job.kind === 'mapped' ? switchTimestamp(state) : timestamp(state);
-    if (job.recheckedMode && job.observedMatch && nextTimestamp !== null && nextTimestamp === job.lastTimestamp
+    if (job.recheckedLyric && job.observedMatch && nextTimestamp !== null && nextTimestamp === job.lastTimestamp
         && !matches(state, job.service, job.values, job.kind)) {
-      this._retire(job, 'Conflicting mode reports share the same timestamp.');
+      this._retire(job, 'Conflicting thermostat reports share the same timestamp.');
       return this.status;
     }
     if (job.kind !== 'mapped' && state === job.lastObservation
-        && !(job.recheckedMode && nextTimestamp !== null && nextTimestamp > job.lastTimestamp)) return this.status;
+        && !(job.recheckedLyric && nextTimestamp !== null && nextTimestamp > job.lastTimestamp)) return this.status;
     if (job.kind === 'mapped' && (job.baselineTimestamp === null || nextTimestamp === null)) {
       job.observedMatch = false;
       return this.status;
@@ -547,7 +552,7 @@ export class CommandCoordinator {
     job.lastObservation = state;
     if (nextTimestamp !== null) job.lastTimestamp = nextTimestamp;
     job.observedMatch = matches(state, job.service, job.values, job.kind);
-    if (this._checkingMode(job)) return this.status;
+    if (awaitingLyricProof(this._context, job)) return this.status;
     if (job.accepted && job.observedMatch) {
       this._finishObserved(job);
     } else if (!job.accepted) {

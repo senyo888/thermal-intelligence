@@ -91,6 +91,51 @@ for (const timing of ['pending', 'observed']) {
   });
 }
 
+for (const change of ['add null', 'remove null', 'reported earlier', 'changed anchor', 'replacement VT']) {
+  test(`Lyric repeated target checks during a switch request with ${change}`, async ({ page }) => {
+    await setup(page);
+    await page.evaluate(change => {
+      const entity_id = fixture.config.entity;
+      fixture.registry[entity_id].platform = 'lyric';
+      fixture.hass.entities[entity_id] = { entity_id };
+      if (change === 'remove null') fixture.hass.entities[entity_id].device_id = null;
+      fixture.hass.connection.socket = {};
+      fixture.behavior = 'pending';
+      fixture.refresh();
+    }, change);
+    await button(page).click();
+    await submit(page).click();
+    const acknowledge = () => page.evaluate(() => { fixture.pending[0].resolve(); fixture.applySwitch(true); });
+    if (change === 'reported earlier') await acknowledge();
+    await page.evaluate(change => {
+      const id = fixture.config.entity, row = fixture.hass.entities[id];
+      const attrs = fixture.hass.states[id].attributes;
+      window.lookups = [];
+      fixture.hass.callWS = () => new Promise(resolve => window.lookups.push(resolve));
+      if (change === 'remove null') delete row.device_id;
+      else row.device_id = null;
+      attrs.supported_features ^= 2;
+      fixture.refresh();
+      if (change === 'changed anchor') row.id = 'replacement';
+      attrs.supported_features ^= 2;
+      fixture.refresh();
+    }, change);
+    await expect(submit(page)).toBeDisabled();
+    await page.evaluate(() => window.lookups[0]({ ...fixture.registry[fixture.config.entity] }));
+    await page.evaluate(change => {
+      const id = fixture.config.entity;
+      window.lookups.at(-1)({ ...fixture.registry[id], platform:change === 'replacement VT' ? 'versatile_thermostat' : 'lyric' });
+    }, change);
+    if (change !== 'reported earlier') await acknowledge();
+    if (['changed anchor', 'replacement VT'].includes(change)) {
+      expect(await page.evaluate(() => fixture.cards[0]._coordinator.status.phase)).toBe('uncertain');
+    } else {
+      await expect(dialog(page).locator('[data-mapped-message]')).toContainText('Requested switch state reported');
+    }
+    expect(await calls(page)).toEqual([{ domain:'switch', service:'turn_on', payload:{ entity_id:'switch.fixture_aux' } }]);
+  });
+}
+
 for (const stage of ['pending', 'accepted', 'observed', 'unsubmitted', 'VT', 'unavailable']) {
   test(`Lyric target verification respects ${stage} switch evidence`, async ({ page }) => {
     await setup(page);

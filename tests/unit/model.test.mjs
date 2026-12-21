@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeConfig, finiteNumber, snapshotDialogConfig } from '../../src/model/config.js';
-import { buildModel, matchesLyricMode, partialRegistryKey, quantize, targetPayload, targetBoundary, FEATURES } from '../../src/model/climate.js';
+import { buildModel, matchesLyricIdentity, partialRegistryKey, quantize, targetPayload, targetBoundary, FEATURES } from '../../src/model/climate.js';
 import { registryIds, registryIdsConflict } from '../../src/providers/identity.js';
 import { readOwnPath } from '../../src/model/telemetry.js';
 import { HUMIDITY_DEFAULTS, humidityBands, humidityBand, humidityGradient, moveHumidityBoundary, validHumidityBands, legacyHumidityBands } from '../../src/model/humidity.js';
@@ -361,14 +361,14 @@ test('Lyric mode evidence survives target changes only after the platform is res
   const row = { entity_id: entity, config_entry_id: 'entry' };
   h.entities = { [entity]: row };
   const proof = { visible:registryIds(row), verified:{ config_entry_id:'entry', device_id:'device' }, key:partialRegistryKey(h, entity) };
-  assert.equal(matchesLyricMode(h, entity, proof), true);
+  assert.equal(matchesLyricIdentity(h, entity, proof), true);
   h.states[entity].attributes.supported_features = 2;
-  assert.equal(matchesLyricMode(h, entity, proof), false);
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
   Object.assign(row, { platform:'lyric', device_id:'device' });
-  assert.equal(matchesLyricMode(h, entity, proof), true);
+  assert.equal(matchesLyricIdentity(h, entity, proof), true);
   assert.equal(buildModel(h, config, { entity_id:entity, platform:'lyric' }).canSet, false);
   delete row.platform;
-  assert.equal(matchesLyricMode(h, entity, proof), false);
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
 });
 
 test('a restored Lyric label cannot vouch for missing, changed or unverified identifiers', () => {
@@ -377,10 +377,10 @@ test('a restored Lyric label cannot vouch for missing, changed or unverified ide
   for (const change of [{id:'replacement'}, {id:undefined}, {device_id:'other'}, {unique_id:'new'},
     {entity_id:'climate.other'}, {platform:'generic_thermostat'}, {platform:'versatile_thermostat'}]) {
     h.entities = { [entity]:{ entity_id:entity, id:'row', platform:'lyric', ...change } };
-    assert.equal(matchesLyricMode(h, entity, proof), false);
+    assert.equal(matchesLyricIdentity(h, entity, proof), false);
   }
   h.entities = { [entity]:{ entity_id:entity, platform:'lyric', device_id:'verified' } };
-  assert.equal(matchesLyricMode(h, entity, proof), false);
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
 });
 
 test('Lyric auto changeover shows both endpoints without authorizing an edit in Heat or Cool', () => {

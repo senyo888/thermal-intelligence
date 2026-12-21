@@ -23,8 +23,8 @@ export function partialRegistryKey(hass, entity) {
 }
 
 // A partial row still needs the checked target capabilities. Once the Lyric
-// label returns, only identity matters for observing an already sent mode.
-export function matchesLyricMode(hass, entity, proof) {
+// label returns, verify identity separately from the capabilities of the sent request.
+export function matchesLyricIdentity(hass, entity, proof) {
   const row = hass?.entities?.[entity];
   if (!proof || !row || row.entity_id !== entity) return false;
   if (!own(row, 'platform')) return proof.key === partialRegistryKey(hass, entity);
