@@ -596,3 +596,47 @@ test('changing mode retires displayed target confirmation without rewriting its 
   assert.equal(f.coordinator.status, result);
   assert.equal(f.calls.length, 1);
 });
+
+test('a pending identity check only defers an already dispatched mode, without extending its deadline', async () => {
+  const f = setup();
+  const mode = { service: 'set_hvac_mode', values: { hvac_mode: 'off' } };
+  const checking = { hass: f.hass, entity: ENTITY, preview: false, model: { ready: false, checkingMode: true } };
+  const result = f.request(mode);
+  const [timer] = f.callbacks.keys();
+  f.coordinator.updateContext(checking);
+  f.hass.states[ENTITY] = state(19, 1, { state: 'off' });
+  f.coordinator.observe(f.hass.states[ENTITY]);
+  f.transport.resolve();
+  await tick();
+  assert.equal(f.coordinator.status.phase, 'accepted');
+  assert.deepEqual([...f.callbacks.keys()], [timer]);
+  f.timeout();
+  assert.equal((await result).phase, 'uncertain');
+  assert.equal((await f.request(mode)).phase, 'failed');
+  assert.equal(f.calls.length, 1);
+  for (const request of [{}, { service: 'set_preset_mode', values: { preset_mode: 'comfort' } }]) {
+    const other = setup();
+    const pending = other.request(request);
+    other.coordinator.updateContext({ ...checking, hass: other.hass });
+    assert.equal((await pending).phase, 'uncertain');
+  }
+});
+
+test('a superseded mode observation cannot complete a request after a provider check', async () => {
+  const f = setup();
+  const result = f.request({ service: 'set_hvac_mode', values: { hvac_mode: 'off' } });
+  const current = { hass: f.hass, entity: ENTITY, preview: false };
+  f.coordinator.updateContext({ ...current, model: { ready: false, checkingMode: true } });
+  for (const [mode, time] of [['off', 1], ['heat', 2], ['off', 1]]) {
+    f.hass.states[ENTITY] = state(19, time, { state: mode });
+    f.coordinator.observe(f.hass.states[ENTITY]);
+  }
+  f.transport.resolve();
+  await tick();
+  f.coordinator.updateContext(current);
+  assert.equal(f.coordinator.status.phase, 'accepted');
+  f.hass.states[ENTITY] = state(19, 3, { state: 'off' });
+  f.coordinator.observe(f.hass.states[ENTITY]);
+  assert.equal((await result).phase, 'observed');
+  assert.equal(f.calls.length, 1);
+});

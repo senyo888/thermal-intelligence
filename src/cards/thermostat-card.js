@@ -22,6 +22,7 @@ import { IconSettingsDialog } from './icon-settings-dialog.js';
 import { autoStartStopSwitch } from '../providers/vt-feature-link.js';
 
 const format = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 }).format(value) : '—';
+const registryKey = row => JSON.stringify(registryIds(row));
 const previewHosts = new Set(['hui-card-preview', 'hui-dialog-edit-card', 'hui-dialog-create-card', 'hui-card-element-editor']);
 
 export class ThermalIntelligenceCard extends HTMLElement {
@@ -109,15 +110,21 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if(this._featureLookup&&(!this._guard(model).allowed||model.vtReadings.find(row=>row.vtKey==='auto_start_stop')?.status!=='available'))this._featureLookup=null;
     const capability = this._lockCapability();
     const mapped = this._mappedCapability(model);
-    this._coordinator.updateContext({ hass: this._hass, entity: this.config.entity, preview: this._isPreview(), contextKey: this._configRevision, model: { ready: model.ready && this._registryStatus !== 'loading', lockReady: capability.allowed, mapped } });
+    const checkingMode = this._checkingTargets() && !!this._lyricTargetCheck.modeIdentity
+      && this.isConnected && model.available && this._hass.states?.[this.config.entity]?.entity_id === this.config.entity;
+    this._coordinator.updateContext({ hass: this._hass, entity: this.config.entity, preview: this._isPreview(), contextKey: this._configRevision,
+      model: { ready: model.ready && this._registryStatus !== 'loading', checkingMode, lockReady: capability.allowed, mapped } });
     this._checkLockIntent(capability);
     this._checkMappedIntent(mapped);
   }
+  _checkingTargets() {
+    return this._registryStatus === 'loading' && !!this._lyricTargetCheck
+      && this._lyricTargetCheck.candidate === this._requiredIdentities.get(this.config.entity)
+      && this._lookupPartialKey === partialRegistryKey(this._hass, this.config.entity);
+  }
   _mappedCapability(model = this.model()) {
     const proof = this._mappedRegistry.sync(this._hass, this.config, this.isConnected);
-    const checkingTargets = this._registryStatus === 'loading' && !!this._lyricTargetCheck
-      && this._lyricTargetCheck === this._requiredIdentities.get(this.config.entity)
-      && this._lookupPartialKey === partialRegistryKey(this._hass, this.config.entity);
+    const checkingTargets = this._checkingTargets();
     return mappedCapability({ config:this.config, hass:this._hass, proof, model, checkingTargets,
       preview:this._isPreview(), attached:this.isConnected, knownVT:this._knownVT.has(this.config.entity) });
   }
@@ -183,7 +190,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const cached = hass.entities?.[entity];
     const validCache = cached?.entity_id === entity && typeof cached.platform === 'string' && cached.platform.trim();
     const cachedVT = validCache && cached.platform === 'versatile_thermostat';
-    let checkingTargets = false;
+    let checkingTargets = false, modeIdentity = null;
     if (this._registryStatus === 'verified') {
       if (cachedVT && this._identity.platform !== 'versatile_thermostat' && this._identity.platform !== 'lyric') {
         this._acceptIdentity(cached);
@@ -197,6 +204,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
         if (!partial || partial === this._identity.partialKey) return;
         // The mapped registry independently retires a changed anchor or switch.
         checkingTargets = this._identity.partialKey !== null;
+        // Only a change in target support can leave a mode request pending.
+        if (checkingTargets && this._identity.partialIds === registryKey(cached)) {
+          modeIdentity = this._identity.verifiedIds;
+        }
       }
       this._registryStatus = 'unavailable';
       this._invalidateIdentity(conflict ? cached.platform : null);
@@ -252,7 +263,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     };
     this._lookupRow = null;
     this._lookupPartialKey = partial;
-    this._lyricTargetCheck = checkingTargets ? expected : null;
+    this._lyricTargetCheck = checkingTargets ? { candidate: expected, modeIdentity } : null;
     this._lookupIds = registryIds(cached);
     const token = ++this._identityToken; this._registryStatus = 'loading';
     try {
@@ -313,13 +324,20 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._updateContext(); this._scheduleRender();
   }
   _acceptIdentity(entry) {
-    if (this._identity?.platform !== entry.platform && ['versatile_thermostat', 'lyric'].includes(entry.platform)) {
+    const rechecking = this._registryStatus === 'loading' && this._lyricTargetCheck;
+    const sameLyric = entry.platform === 'lyric' && this._checkingTargets() && rechecking.modeIdentity === registryKey(entry);
+    if (!sameLyric && this._identity?.platform !== entry.platform
+        && (rechecking || ['versatile_thermostat', 'lyric'].includes(entry.platform))) {
       this._coordinator.cancel('Thermostat provider changed. The previous outcome is uncertain.', { kind: 'climate' });
     }
     if (entry.platform === 'lyric') this._requiredIdentities.set(entry.entity_id, { platform: null });
     else this._requiredIdentities.delete(entry.entity_id);
     this._identity = { entity_id: entry.entity_id, platform: entry.platform, device_id:entry.device_id };
-    if (entry.platform === 'lyric') this._identity.partialKey = partialRegistryKey(this._hass, entry.entity_id);
+    if (entry.platform === 'lyric') {
+      this._identity.partialKey = partialRegistryKey(this._hass, entry.entity_id);
+      this._identity.partialIds = registryKey(this._hass.entities?.[entry.entity_id]);
+      this._identity.verifiedIds = registryKey(entry);
+    }
     if (entry.platform === 'versatile_thermostat') this._knownVT.add(entry.entity_id);
     else this._knownVT.delete(entry.entity_id);
     this._registryStatus = 'verified';
@@ -353,9 +371,15 @@ export class ThermalIntelligenceCard extends HTMLElement {
     return this._coordinator.request({
       hass: this._hass, entity: this.config.entity, service, values,
       preview: this._isPreview(),
-      validate: ({ values: captured }) => {
+      validate: ({ values: captured, confirmingMode }) => {
         const model = this.model(), gate = this._guard(model);
         if (!gate.allowed) return gate;
+        // A late acknowledgement may precede the next hass assignment.
+        if (confirmingMode && (!this._sameSession(this._identityContext, this._session())
+            || this._identity?.platform !== 'lyric' || !this._identity.partialKey
+            || this._identity.partialKey !== partialRegistryKey(this._hass, this.config.entity))) {
+          return { allowed: false, reason: 'The thermostat identity changed while checking the mode.' };
+        }
         if (service === 'set_temperature') {
           const keys = Object.keys(captured);
           const valid = model.canSet && keys.length === model.keys.length && keys.every(key => model.keys.includes(key)

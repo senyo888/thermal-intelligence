@@ -60,7 +60,9 @@ A known Lyric thermostat or a disputed identity requires an independent registry
 
 If a card edit or reattachment interrupts an initial lookup, a fresh registry response can confirm a standard thermostat once the temporary row disappears. A conflicting row that is still present keeps controls paused. VT evidence continues to require VT readiness and lock checks.
 
-A replacement thermostat provider cannot confirm an earlier climate request or inherit its confirmation. Initial Lyric verification preserves feedback for a separately verified mapped switch while its identity and eligibility remain unchanged. If a change in supported targets prompts another check, the card can still track a switch request it already sent. New actions stay disabled until verification succeeds. A changed mapping, a different provider or an unavailable thermostat clears the earlier feedback.
+A replacement thermostat provider cannot confirm an earlier climate request or inherit its confirmation. When only temperature target support changes, a pending [mode request](command-contract.md#mode-changes-in-development) can still be confirmed after the registry verifies the same Lyric thermostat. The original deadline still applies.
+
+Initial Lyric verification preserves feedback for a separately verified mapped switch while its identity and eligibility remain unchanged. If a change in supported targets prompts another check, the card can still track a switch request it already sent. New actions stay disabled until verification succeeds. A changed mapping, a different provider or an unavailable thermostat clears the earlier feedback.
 
 In [Home Assistant Core 2026.12.3](https://github.com/home-assistant/core/blob/88cf139e2cae5a6b00e7c4ee747b0cf28178b572/homeassistant/components/lyric/climate.py#L320-L362), Lyric reads both temperature arguments only in Auto (`heat_cool`). TI allows a pair only in that mode and a single target only in Heat or Cool. TI never derives a single command from the displayed range or switches modes to make an edit.
 

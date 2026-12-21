@@ -22,7 +22,7 @@ Temperature payloads are either one finite numeric target or a complete ordered 
 
 A request captures its entity, authenticated user, connection, socket, configuration context and immutable values, plus the original bound `hass.callService` function. It requires `hass.connected === true`, a user ID and a connection object. A later selected entity cannot retarget that request.
 
-The card updates context whenever HA state, selection, preview or configuration changes. Pass the card configuration object or a monotonic revision as `contextKey`, and the current capability model when available. Loss of readiness, disconnect, user/connection/socket replacement, preview activation or configuration change retires pending tracking as uncertain. No state update or reconnect dispatches/replays a command.
+The card updates context whenever HA state, selection, preview or configuration changes. Pass the card configuration object or a monotonic revision as `contextKey`, and the current capability model when available. Loss of readiness, disconnect, user/connection/socket replacement, preview activation or configuration change retires pending tracking as uncertain. The bounded Lyric check below can pause confirmation of an already dispatched mode request while new commands remain disabled. No state update or reconnect dispatches/replays a command.
 
 Only one request may be in flight per card. Rapid subsequent attempts are refused rather than queued. The card may retain an unsubmitted local draft, but must require deliberate interaction to submit it later. Concurrent backend changes are observed; they do not trigger corrective writes from the card.
 
@@ -31,6 +31,8 @@ Only one request may be in flight per card. Rapid subsequent attempts are refuse
 ### Mode changes in the 1.0.3 release candidate
 
 A new HVAC mode cancels an unfinished dial or keyboard adjustment. Changing the preset also cancels the draft, even when the target stays the same. If a temperature or preset request was already sent, a change of mode ends tracking as uncertain. A matching value in the new mode cannot confirm the previous request. An unsettled service call still blocks new requests. A deliberate HVAC mode request can observe its own transition.
+
+If only the supported temperature targets change while a Lyric registry row omits the platform, TI keeps an already sent HVAC mode request pending under its original timeout. Confirmation requires the same registry identifiers, a fresh matching mode report for the selected thermostat and service acknowledgement. A failed lookup, conflicting evidence or a changed session ends tracking as uncertain. The check never sends another request.
 
 In Fan Only and Dry, the card continues to use the advertised temperature capability and the usual readiness checks. The reported target belongs to the selected thermostat. For example, [VT 13.0.0-alpha1](https://github.com/jmcollin78/versatile_thermostat/releases/tag/13.0.0-alpha1) can store a new target while [withholding temperature commands from an underlying climate](https://github.com/jmcollin78/versatile_thermostat/pull/2371). VT decides what to send when Heat or Cool resumes. TI never replays the earlier request or restores a mode or preset.
 

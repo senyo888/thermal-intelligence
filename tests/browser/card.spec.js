@@ -847,6 +847,83 @@ test('a partial Lyric row is rechecked on changed target support, not telemetry 
   expect(await calls(page)).toEqual([]);
 });
 
+for (const scenario of [
+  'late acknowledgement', 'early acknowledgement', 'late state', 'acknowledged during lookup',
+  'different device', 'different provider', 'changed row', 'failed read', 'unavailable', 'reconnect', 'timeout',
+  'wrong state entity', 'stale report', 'contradictory report', 'late VT', 'late unavailability',
+  'late session change', 'late identifier change', 'conflicting timestamps during lookup',
+]) {
+  test(`Lyric target check during a mode request with ${scenario}`, async ({ page }) => {
+    await page.clock.install();
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.hass.entities = { [id]: { entity_id: id, config_entry_id: 'first' } };
+      fixture.hass.connection.socket = {};
+      fixture.behavior = 'pending';
+      window.verifiedLyric = { entity_id: id, platform: 'lyric', device_id: 'one', config_entry_id: 'first' };
+      fixture.hass.callWS = async () => ({ ...window.verifiedLyric });
+      fixture.refresh();
+    });
+    await expand(page);
+    const selector = card(page).locator('[data-choice="hvac_mode"]');
+    await selector.selectOption('off');
+    const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+    if (scenario === 'early acknowledgement') await page.evaluate(() => fixture.pending[0].resolve());
+    await page.evaluate(scenario => {
+      fixture.hass.callWS = () => new Promise((resolve, reject) => { window.lookup = { resolve, reject }; });
+      fixture.hass.states[fixture.config.entity].attributes.supported_features |= 2;
+      if (scenario === 'late state') fixture.refresh();
+      else fixture.apply(fixture.calls[0]);
+    }, scenario);
+    await expect(selector).toBeDisabled();
+    expect(await phase()).toBe(scenario === 'early acknowledgement' ? 'accepted' : 'pending');
+    if (scenario === 'acknowledged during lookup') {
+      await page.evaluate(() => fixture.pending[0].resolve());
+      expect(await phase()).toBe('accepted');
+    }
+    if (scenario === 'timeout') await page.clock.runFor(10001);
+    await page.evaluate(scenario => {
+      const id = fixture.config.entity;
+      const reply = { ...window.verifiedLyric };
+      if (scenario === 'different device') reply.device_id = 'two';
+      if (scenario === 'different provider') reply.platform = 'generic_thermostat';
+      if (scenario === 'changed row') fixture.hass.entities[id].config_entry_id = 'other';
+      if (scenario === 'unavailable') fixture.hass.states[id].state = 'unavailable';
+      if (scenario === 'conflicting timestamps during lookup') {
+        const off = fixture.hass.states[id];
+        fixture.hass.states[id] = { ...off, state: 'heat' };
+        fixture.refresh();
+        fixture.hass.states[id] = off;
+      }
+      if (scenario === 'reconnect') fixture.hass.connection.socket = {};
+      fixture.refresh();
+      // The shared state can change in place before a registry promise resolves.
+      const current = fixture.hass.states[id];
+      if (scenario === 'wrong state entity') fixture.hass.states[id] = { ...current, entity_id: 'climate.other' };
+      if (scenario === 'stale report') fixture.hass.states[id] = { ...current, last_updated: '2000-01-01T00:00:00Z' };
+      if (scenario === 'failed read') window.lookup.reject(new Error('Unavailable'));
+      else window.lookup.resolve(reply);
+    }, scenario);
+    if (scenario === 'late state') await page.evaluate(() => fixture.apply(fixture.calls[0]));
+    await page.evaluate(scenario => {
+      const id = fixture.config.entity;
+      if (scenario === 'contradictory report') {
+        fixture.hass.states[id] = { ...fixture.hass.states[id], state: 'heat' };
+        fixture.refresh();
+      }
+      if (scenario === 'late session change') fixture.hass.connection.socket = {};
+      if (scenario === 'late identifier change') fixture.hass.entities[id].config_entry_id = 'other';
+      if (scenario === 'late VT') fixture.hass.entities[id].platform = 'versatile_thermostat';
+      if (scenario === 'late unavailability') fixture.hass.states[id].state = 'unavailable';
+      fixture.pending[0].resolve();
+    }, scenario);
+    const verified = ['early acknowledgement', 'late acknowledgement', 'acknowledged during lookup', 'late state'].includes(scenario);
+    expect(await phase()).toBe(verified ? 'observed' : 'uncertain');
+    if (verified) await expect(card(page).getByRole('status')).toContainText('Setting observed');
+    expect(await calls(page)).toEqual([{ domain:'climate', service:'set_hvac_mode', payload:{ entity_id:'climate.fixture_thermostat', hvac_mode:'off' } }]);
+  });
+}
+
 test('an omitted Lyric platform blocks explicit fallback on failed, mismatched and stale reads', async ({ page }) => {
   await page.clock.install();
   await lyricState(page, 'heat', 20);
