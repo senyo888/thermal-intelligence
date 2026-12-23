@@ -129,7 +129,7 @@ Software is licensed under [GPL-3.0-only](LICENSE). Documentation and artwork ha
 ---
 
 <p align="center">
-  <a href="https://senyo888.github.io/humidity-intelligence/"><img src="assets/presentation/humidity-intelligence-logo.png" alt="Humidity Intelligence" width="48"></a><br>
-  <sub>Explore our other projects</sub><br>
-  <a href="https://senyo888.github.io/humidity-intelligence/"><strong>Humidity Intelligence →</strong></a>
+  Explore our other projects<br>
+  <a href="https://senyo888.github.io/humidity-intelligence/"><img src="assets/presentation/project-humidity-intelligence.svg" alt="Humidity Intelligence →" width="268"></a>
+  <a href="https://senyo888.github.io/codex-pets/taplin/"><img src="assets/presentation/project-taplin.svg" alt="Taplin →" width="268"></a>
 </p>
