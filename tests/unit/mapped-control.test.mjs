@@ -91,10 +91,32 @@ test('a verified Lyric switch mapping alone cannot authorise dispatch on a confi
   assert.equal((await request).phase, 'failed');
 });
 
+test('only a separately verified non-Lyric Standard pair can remain eligible on a climate timeout', () => {
+  const { c:config, hass, p:proof, model } = setup();
+  model.ready = false;
+  model.provider = { kind:'unknown', status:'invalid' };
+  const eligible = overrides => mappedCapability({ config, hass, proof, model, preview:false, attached:true,
+    timeoutOnly:true, ...overrides }).allowed;
+  assert.equal(eligible(), false); // Auto still requires a verified thermostat.
+  config.adapter = 'standard';
+  assert.equal(eligible(), true);
+  for (const restriction of [{ timeoutOnly:false }, { knownVT:true }, { requiresThermostat:true }, { preview:true },
+    { attached:false }, { proof:null }, { model:{ ...model, available:false } }]) {
+    assert.equal(eligible(restriction), false);
+  }
+  for (const platform of ['lyric', 'versatile_thermostat']) {
+    proof.anchor.platform = platform;
+    assert.equal(eligible(), false);
+  }
+  proof.anchor.platform = 'honeywell';
+  delete hass.services.switch.turn_off;
+  assert.equal(eligible(), false);
+});
+
 test('a replacement mapped provider cannot inherit permission or feedback from pending Lyric verification', () => {
   const s = setup();
   const pending = mappedCapability({ config:s.c, hass:s.hass, proof:s.p, model:s.model,
-    preview:false, attached:true, knownLyric:true, checkingTargets:true });
+    preview:false, attached:true, requiresThermostat:true, checkingTargets:true });
   assert.equal(pending.allowed, false);
   assert.equal(pending.observationOnly, false);
   assert.equal(s.cap().allowed, true);
@@ -242,6 +264,29 @@ test('registry proof subscribes before reads, invalidates current-session change
   assert.equal(held.length,2);
   h.connected=false;r.sync(h,config(),true);for(const resolve of held)resolve();await tick();assert.notEqual(r.proof.status,'verified');assert.equal(unsubscribed.length,1);
   r.stop();
+});
+
+test('a failed switch read preserves a later thermostat reply only for the same registry generation', async () => {
+  const replies = [];
+  const hass = { connected:true, user:{ id:'example' }, connection:{ socket:{}, subscribeEvents:async () => () => {} },
+    callWS: async ({ entity_id }) => {
+      if (entity_id === target) throw Error('No switch');
+      return new Promise(resolve => replies.push(resolve));
+    } };
+  const registry = new MappedRegistry(() => {});
+  registry.sync(hass, config(), true);
+  await tick();
+  hass.connection.socket = {};
+  registry.sync(hass, config(), true);
+  await tick();
+  replies[0]({ entity_id:anchor, platform:'versatile_thermostat' });
+  await tick();
+  assert.equal(registry.proof.anchor, undefined);
+  replies[1]({ entity_id:anchor, platform:'lyric' });
+  await tick();
+  assert.equal(registry.proof.anchor.platform, 'lyric');
+  assert.equal(registry.proof.status, 'unavailable');
+  registry.stop();
 });
 
 test('registry subscription failure or missing registration cannot authorize the optional row', async () => {

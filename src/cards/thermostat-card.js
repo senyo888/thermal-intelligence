@@ -70,8 +70,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._scheduleRender();
     } });
     this._followRegistry = new FollowRegistry(() => this._scheduleRender());
-    this._mappedLyricAnchors = new Set();
-    this._mappedRegistry = new MappedRegistry(() => { this._updateContext(); this._scheduleRender(); });
+    this._mappedVerificationRequired = new Set();
+    this._mappedDisputes = new Set();
+    this._mappedRegistry = new MappedRegistry(anchor => this._mappedChanged(anchor));
   }
   static getStubConfig(hass, entities = [], fallback = []) {
     const candidates = [...entities, ...fallback, ...Object.keys(hass?.states ?? {})];
@@ -109,7 +110,6 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._syncIdentityContext();
     this._refreshIdentity();
     const model = this.model();
-    if (this._draftContext && !this._draftStillValid(model)) this._cancelDraft('Thermostat context changed. The draft was cancelled.');
     this._updateContext(model);
     this._coordinator.observe(value?.states?.[this.config.entity]);
     this._coordinator.observe(value?.states?.[this._mappedCapability(model).entity]);
@@ -132,6 +132,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     return false;
   }
   _updateContext(model = this.model()) {
+    if (this._draftContext && !this._draftStillValid(model)) this._cancelDraft('Thermostat context changed. The draft was cancelled.');
     if(this._featureLookup&&(!this._guard(model).allowed||model.vtReadings.find(row=>row.vtKey==='auto_start_stop')?.status!=='available'))this._featureLookup=null;
     const capability = this._lockCapability();
     const mapped = this._mappedCapability(model);
@@ -168,22 +169,50 @@ export class ThermalIntelligenceCard extends HTMLElement {
     return check.climateIdentity ? matchesLyricIdentity(this._hass, entity, check.climateIdentity)
       : this._lookupPartialKey === partialRegistryKey(this._hass, entity);
   }
-  _mappedCapability(model = this.model()) {
+  _mappedChanged(anchor) {
+    this._updateContext();
+    // Only a fresh anchor can trigger this read. A sparse frontend row may
+    // never publish the provider change. Rendering cannot restart the lookup.
+    if (anchor && this._mappedRegistry.proof.anchor === anchor
+        && this._mappedEvidence().mismatch && !this._knownVT.has(this.config.entity)) {
+      this._registryStatus = 'unavailable';
+      this._invalidateIdentity(null);
+      this._refreshIdentity();
+    }
+    this._scheduleRender();
+  }
+  _mappedEvidence() {
     const proof = this._mappedRegistry.sync(this._hass, this.config, this.isConnected);
-    const checkingTargets = this._checkingTargets();
-    const verified = this._registryStatus === 'verified';
-    const conflict = verified && proof.status === 'verified'
+    const verified = this._registryStatus === 'verified' && this._sameSession(this._identityContext, this._session());
+    const conflict = verified && proof.anchor
       && (lyricPlatformConflict(this._identity, proof.anchor) || registryIdsConflict(this._identity.verifiedIds, proof.anchor));
-    const agreed = verified && proof.status === 'verified' && !conflict
-      && this._identity.platform === proof.anchor.platform && this._sameSession(this._identityContext, this._session());
+    const matches = verified && !conflict && this._identity.platform === proof.anchor?.platform;
+    const agreed = matches && proof.status === 'verified';
     // A mapping refresh can change the reported platform before the
     // thermostat lookup finishes. Retain only the need for verification
     // until both current checks agree on a replacement provider.
     const entity = this.config.entity;
-    if (proof.anchor?.platform === 'lyric') this._mappedLyricAnchors.add(entity);
-    else if (agreed) this._mappedLyricAnchors.delete(entity);
-    return mappedCapability({ config:this.config, hass:this._hass, proof:conflict ? null : proof, model, checkingTargets,
-      knownLyric: this._mappedLyricAnchors.has(entity), thermostatVerified: agreed,
+    if (['lyric', 'versatile_thermostat'].includes(proof.anchor?.platform)) this._mappedVerificationRequired.add(entity);
+    else if (agreed) this._mappedVerificationRequired.delete(entity);
+    const restricted = this._mappedVerificationRequired.has(entity) || this._identity?.platform === 'lyric';
+    // A replacement reply creates a new identity object. Keep the dispute
+    // with the entity until current checks agree, even across overlapping
+    // refreshes. Removing the optional mapping leaves the thermostat check.
+    const mismatch = restricted && verified && !!proof.anchor && !matches;
+    if (mismatch) this._mappedDisputes.add(entity);
+    else if (agreed || (verified && !this._mappedRegistry.ids)) this._mappedDisputes.delete(entity);
+    const disputed = this._mappedDisputes.has(entity);
+    return { proof: conflict ? null : proof, mismatch, requiresThermostat: restricted || disputed, thermostatVerified: agreed,
+      climateIdentity: disputed || (restricted && !verified) ? IDENTITY_REQUIRED : this._identity };
+  }
+  _mappedCapability(model = this.model()) {
+    const { proof, requiresThermostat, thermostatVerified } = this._mappedEvidence();
+    const entity = this.config.entity;
+    const timeoutOnly = this._requiredIdentities.get(entity)?.timeoutOnly === true
+      && this._sameSession(this._identityContext, this._session()) && !this._lookupRow
+      && !registryPlatform(this._hass?.entities?.[entity], entity);
+    return mappedCapability({ config:this.config, hass:this._hass, proof, model, checkingTargets:this._checkingTargets(),
+      requiresThermostat, thermostatVerified, timeoutOnly,
       preview:this._isPreview(), attached:this.isConnected, knownVT:this._knownVT.has(this.config.entity) });
   }
   _lockCapability() {
@@ -518,11 +547,14 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (this._repeatIdentityRead()) return;
       // An expired read, including a late rejection, cannot fall back to
       // an unverified frontend row or an explicitly selected adapter.
-      if ((error === REGISTRY_TIMEOUT || Date.now() >= expiresAt) && !this._requiredIdentities.has(entity)) {
-        this._invalidateIdentity(null, { provisional: true });
-      }
       const current = this._hass.entities?.[entity];
       const valid = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim();
+      if ((error === REGISTRY_TIMEOUT || Date.now() >= expiresAt) && !this._requiredIdentities.has(entity)) {
+        this._invalidateIdentity(null, { provisional: true });
+        // Only this undisputed timeout can leave an independent switch usable.
+        // Replacing the candidate for a conflict or session change drops it.
+        if (!this._lookupRow && !valid) this._requiredIdentities.get(entity).timeoutOnly = true;
+      }
       if (!this._requiredIdentities.has(entity) && lyricPlatformConflict(this._lookupRow, current)) {
         this._invalidateIdentity(current.platform);
       }
@@ -572,7 +604,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   model() {
     const followSource=this._followRegistry.sync(this._hass,this.config.entity,this.isConnected && pluginFollowNeeded(this._hass,this.config.entity));
-    const model=buildModel(this._hass ?? {}, this.config, this._identity,{followSource});
+    const model=buildModel(this._hass ?? {}, this.config, this._mappedEvidence().climateIdentity,{followSource});
     const status=this._coordinator.presentationStatus;
     if(this._manualFeedback&&this._manualFeedback.tuple!==this._manualTuple())this._manualFeedback=null;
     const manual=model.headerOptions.find(row=>row.key==='control:manual_adjustment');

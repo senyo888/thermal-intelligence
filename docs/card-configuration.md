@@ -200,7 +200,7 @@ In the development build, the card can show **Lower** and **Upper** targets whil
 
 You can still adjust a normal single target in Heat or Cool. When Lyric reports Auto, shown as **Heat & cool** (`heat_cool`) in TI, you can adjust either end of a valid range.
 
-If you use an [optional switch](optional-switch-control.md) with Lyric, you may see its reported state before Home Assistant finishes verifying the thermostat. The switch stays disabled until both checks agree, even with **Standard** selected. Once it becomes available, choose and confirm the action you want.
+If an [optional switch](optional-switch-control.md) identifies the thermostat as Lyric first, TI shows the switch state and pauses thermostat adjustments until Home Assistant verifies the thermostat. Selecting **Standard** cannot bypass this check. The switch needs both checks to agree before you can confirm an action.
 
 If a thermostat using the standard climate adapter changes to or from Lyric under the same entity ID, the card discards unfinished edits and checks the registry again. Controls stay paused until Home Assistant confirms the integration, even if you select the Standard adapter or the conflicting entry disappears. After a card edit or reconnect, a known Lyric thermostat also needs a fresh registry check. Once controls return, start a new adjustment.
 
@@ -210,7 +210,7 @@ If the entire registry entry disappears from the dashboard, TI cancels unfinishe
 
 If the integration name disappears, TI pauses controls and checks the registry again. A request already sent can still be confirmed if the same thermostat is verified in time. A confirmed replacement can then use its own temperature controls without a reconnect.
 
-In the development build, each thermostat registry check waits up to ten seconds. If it times out, controls stay paused until a fresh check confirms the thermostat. The card ignores late replies. If a device identifier changes or Home Assistant restores a missing integration name during reconnect, TI checks the latest entry once the earlier check finishes or times out. The discarded result does not count as a failed check. After three failed checks, reconnect to try again.
+In the development build, each thermostat registry check waits up to ten seconds. If it times out, thermostat adjustments stay paused until a fresh check confirms the thermostat. The card ignores late replies. If a device identifier changes or Home Assistant restores a missing integration name during reconnect, TI checks the latest entry once the earlier check finishes or times out. The discarded result does not count as a failed check. After three failed checks, reconnect to try again.
 
 If Home Assistant updates the thermostat’s label or the thermostat changes which temperature controls it offers, TI can still confirm a pending request after verifying the same Lyric thermostat. The requested mode or target must still be valid. The check does not restart the ten-second timer. If the result is uncertain, check the current setting before trying again. TI never repeats the request.
 

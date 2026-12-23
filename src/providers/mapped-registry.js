@@ -24,7 +24,7 @@ export function registryEventAffects(event, ids) {
   return [entity, oldEntity, changedEntity].some(id => ids.includes(id));
 }
 
-/** Session-scoped, subscribed registry proof for the optional path only. No service writes. */
+/** Session-scoped registry evidence. Only a verified pair can enable the switch. */
 export class MappedRegistry {
   constructor(onChange) { this.onChange = onChange; this.generation = 0; this.proof = { status: 'idle', generation: 0 }; }
   sync(hass, config, attached) {
@@ -65,9 +65,18 @@ export class MappedRegistry {
     const token = ++this.generation, hass = this.hass, ids = this.ids;
     this.proof = { status: 'loading', generation: token }; this.onChange();
     if (!this.unsubscribe || !ids) return;
-    Promise.all(ids.map(entity => hass.callWS({ type: 'config/entity_registry/get', entity_id: entity }))).then(entries => {
+    const read = async entity => {
+      const entry = identity(await hass.callWS({ type: 'config/entity_registry/get', entity_id: entity }), entity);
+      // A stalled or failed switch lookup cannot hide thermostat restrictions.
+      // Keep the pair unverified until both entries pass the metadata checks.
+      if (entity === ids[0] && token === this.generation) {
+        this.proof = Object.freeze({ ...this.proof, anchor: entry });
+        this.onChange(entry);
+      }
+      return entry;
+    };
+    Promise.all(ids.map(read)).then(([anchor, target]) => {
       if (token !== this.generation) return;
-      const [anchor, target] = entries.map((entry, i) => identity(entry, ids[i]));
       for (const [i, entry] of [anchor, target].entries()) {
         const current = hass.entities?.[ids[i]];
         if (current && fields.some(key => Object.hasOwn(current, key) && Object.hasOwn(entry, key) && !sameField(key, ownValue(current, key), entry[key]))) throw Error('Registry metadata changed');
@@ -75,7 +84,7 @@ export class MappedRegistry {
       this.proof = Object.freeze({ status: 'verified', generation: token, anchor, target }); this.onChange();
     }).catch(() => {
       if (token !== this.generation) return;
-      this.proof = { status: 'unavailable', generation: token }; this.onChange();
+      this.proof = Object.freeze({ ...this.proof, status: 'unavailable' }); this.onChange();
     });
   }
   stop() {

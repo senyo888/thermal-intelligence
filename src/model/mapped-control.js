@@ -48,7 +48,7 @@ export function switchTimestamp(state) {
 /** This is UI eligibility, not backend permission or physical-device evidence. */
 export function mappedCapability({
   config, hass, proof, model, preview, attached, knownVT = false,
-  checkingTargets = false, knownLyric = false, thermostatVerified = false,
+  checkingTargets = false, requiresThermostat = false, thermostatVerified = false, timeoutOnly = false,
 } = {}) {
   const mapping = mappedControl(config);
   const entity = mapping.item?.entity;
@@ -79,9 +79,12 @@ export function mappedCapability({
   // The mapped pair can verify first on a configured Standard card.
   // Only a later target recheck can preserve an already dispatched request.
   const lyric = proof.anchor.platform === 'lyric';
-  if ((lyric || knownLyric) && (thermostatVerified !== true || checkingTargets)) {
+  if ((lyric || requiresThermostat) && (thermostatVerified !== true || checkingTargets)) {
     return result(false, 'Waiting for Home Assistant to verify the thermostat.', lyric && checkingTargets === true);
   }
-  if (model.ready !== true) return result(false, 'The thermostat is unavailable or not ready.');
+  // The thermostat read deadline guards climate commands. An independently
+  // verified Standard pair still has its own identity and availability checks.
+  const independent = timeoutOnly === true && config.adapter === 'standard' && !lyric && !requiresThermostat;
+  if (model.ready !== true && !independent) return result(false, 'The thermostat is unavailable or not ready.');
   return result(true);
 }
