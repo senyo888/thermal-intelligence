@@ -91,6 +91,109 @@ async function pendingThermostat(page, { adapter = 'standard', partial = false, 
   await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('verified');
 }
 
+for (const transition of ['reconnect', 'reattach', 'edit', 'repeated edit', 'rejected', 'wrong device']) {
+  test(`VT sparse cache needs a fresh thermostat read after ${transition}`, async ({ page }) => {
+    await pendingThermostat(page, { platform: 'versatile_thermostat', partial: true });
+    await page.evaluate(() => {
+      fixture.hass.states[fixture.config.entity].attributes.is_ready = true;
+      window.climateRead.resolve();
+    });
+    await expect(increase(page)).toBeEnabled();
+    await page.evaluate(() => {
+      const id = fixture.config.entity, row = fixture.registry[id];
+      Object.assign(row, { id: 'full', unique_id: 'one', config_entry_id: 'entry', device_id: 'device' });
+      fixture.hass.entities[id] = { entity_id: id, platform: row.platform, device_id: row.device_id };
+      fixture.refresh();
+    });
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._identity?.verifiedIds?.id)).toBe('full');
+    await expect(increase(page)).toBeEnabled();
+    await page.evaluate(transition => {
+      const id = fixture.config.entity, card = fixture.cards[0], read = fixture.hass.callWS;
+      window.thermostatReads = 0;
+      fixture.hass.callWS = async message => {
+        if (message.entity_id !== id) return read(message);
+        window.thermostatReads++;
+        const entry = await read(message);
+        if (transition === 'rejected') throw Error('Unavailable');
+        if (transition === 'wrong device') entry.device_id = 'other';
+        return entry;
+      };
+      if (transition === 'reconnect') {
+        fixture.hass.connection.socket = {};
+        fixture.refresh();
+      } else if (transition === 'reattach') {
+        card.remove();
+        document.querySelector('#cards').append(card);
+      } else card.setConfig({ ...fixture.config, name: 'Edited' });
+    }, transition);
+    if (transition === 'repeated edit') {
+      await expect(increase(page)).toBeEnabled();
+      await page.evaluate(() => fixture.cards[0].setConfig({ ...fixture.config, name: 'Edited again' }));
+    }
+    await page.evaluate(() => { for (let i = 0; i < 5; i++) fixture.refresh(); });
+    const ok = !['rejected', 'wrong device'].includes(transition);
+    expect(await page.evaluate(() => window.thermostatReads))
+      .toBe(['reconnect', 'reattach', 'repeated edit'].includes(transition) ? 2 : 1);
+    await expect(increase(page)).toBeEnabled({ enabled: ok });
+    await expect(button(page)).toBeDisabled();
+    expect(await calls(page)).toEqual([]);
+    await page.evaluate(() => { fixture.cards[0]._temperature(21.5); });
+    expect(await calls(page)).toHaveLength(ok ? 1 : 0);
+  });
+}
+
+for (const [partial, outcome] of [
+  [false, 'ready'], [true, 'ready'], [true, 'switch failed'], [false, 'switch pending'],
+  [true, 'unready'], [false, 'locked'], [true, 'missing readiness'], [true, 'different ID'],
+  [false, 'wrong provider'], [true, 'rejected'], [false, 'missing ID'],
+]) {
+  test(`VT mapped replacement with a ${partial ? 'partial' : 'missing'} row and ${outcome}`, async ({ page }) => {
+    await pendingThermostat(page, { platform: 'versatile_thermostat', partial, adapter: partial ? 'standard' : 'auto' });
+    await page.evaluate(() => {
+      fixture.hass.states[fixture.config.entity].attributes.is_ready = true;
+      window.climateRead.resolve();
+    });
+    await expect(increase(page)).toBeEnabled();
+    await page.evaluate(outcome => {
+      const id = fixture.config.entity, attrs = fixture.hass.states[id].attributes;
+      if (outcome === 'unready') attrs.is_ready = false;
+      if (outcome === 'missing readiness') delete attrs.is_ready;
+      if (outcome === 'locked') Object.assign(attrs, { is_lock_configured: true,
+        specific_states: { is_locked: true }, lock_manager: { lock_users: true } });
+      fixture.registry[id].id = 'replacement';
+      window.readCount = 0;
+      fixture.hass.callWS = async ({ entity_id }) => {
+        const entry = { ...fixture.registry[entity_id] };
+        if (entity_id !== id) {
+          if (outcome === 'switch failed') throw Error('Unavailable');
+          if (outcome === 'switch pending') return new Promise(() => {});
+        } else if (++window.readCount === 2) {
+          await new Promise(resolve => { window.completeRead = resolve; });
+          if (outcome === 'different ID') entry.id = 'example-anchor';
+          if (outcome === 'wrong provider') entry.platform = 'generic_thermostat';
+          if (outcome === 'missing ID') delete entry.id;
+          if (outcome === 'rejected') throw Error('Unavailable');
+        }
+        return entry;
+      };
+      for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+    }, outcome);
+    await expect(increase(page)).toBeDisabled();
+    await expect(button(page)).toBeDisabled();
+    expect(await page.evaluate(() => window.readCount)).toBe(2);
+    await page.evaluate(() => { fixture.cards[0]._temperature(21.5); window.completeRead(); });
+    await page.evaluate(() => { for (let i = 0; i < 5; i++) fixture.refresh(); });
+    const allowed = ['ready', 'switch failed', 'switch pending'].includes(outcome);
+    await expect(increase(page)).toBeEnabled({ enabled: allowed });
+    await expect(button(page)).toBeDisabled();
+    expect(await page.evaluate(() => window.readCount)).toBe(2);
+    expect(await calls(page)).toEqual([]);
+    await page.evaluate(() => { fixture.cards[0]._temperature(21.5); });
+    expect(await calls(page)).toEqual(allowed ? [{ domain: 'climate', service: 'set_temperature',
+      payload: { entity_id: 'climate.fixture_thermostat', temperature: 21.5 } }] : []);
+  });
+}
+
 for (const adapter of ['auto', 'standard']) {
   for (const partial of [false, true]) {
     test(`initial Lyric verification holds the switch with ${adapter} and a ${partial ? 'partial' : 'missing'} row`, async ({ page }) => {
@@ -932,7 +1035,8 @@ for (const stage of ['pending', 'accepted', 'observed', 'unsubmitted', 'VT', 'un
     }
     await page.evaluate(() => {
       const id = fixture.config.entity;
-      fixture.hass.callWS = () => new Promise(resolve => { window.finishRead = resolve; });
+      window.targetReads = [];
+      fixture.hass.callWS = () => new Promise(resolve => window.targetReads.push(resolve));
       fixture.hass.states[id].attributes.supported_features = 2;
       fixture.refresh();
     });
@@ -943,8 +1047,13 @@ for (const stage of ['pending', 'accepted', 'observed', 'unsubmitted', 'VT', 'un
       fixture.refresh();
     });
     if (stage === 'accepted') await page.evaluate(() => fixture.applySwitch(true));
+    // The first read predates the range listener and cannot restore edits.
+    await page.evaluate(() => window.targetReads[0]({ ...fixture.registry[fixture.config.entity] }));
+    await expect(button(page)).toBeDisabled();
+    await expect(submit(page)).toBeDisabled();
+    expect(await page.evaluate(() => window.targetReads.length)).toBe(2);
     await page.evaluate(stage => {
-      window.finishRead({ ...fixture.registry[fixture.config.entity], platform: stage === 'VT' ? 'versatile_thermostat' : 'lyric' });
+      window.targetReads[1]({ ...fixture.registry[fixture.config.entity], platform: stage === 'VT' ? 'versatile_thermostat' : 'lyric' });
     }, stage);
     if (stage === 'unsubmitted') {
       await expect(submit(page)).toBeDisabled();

@@ -1913,6 +1913,124 @@ for (const scenario of ['on time', 'expired reply', 'expired rejection', 'label 
   });
 }
 
+for (const mode of ['heat', 'cool']) {
+  for (const replacement of ['lyric', 'generic_thermostat']) {
+    test(`Lyric initial subscription gap in ${mode} closes on ${replacement}`, async ({ page }) => {
+      await page.evaluate(mode => {
+        fixture.cards.pop().remove();
+        const id = fixture.config.entity, h = fixture.hass;
+        h.states[id].state = mode;
+        Object.assign(h.states[id].attributes, { supported_features: 2, temperature: null,
+          hvac_modes: ['heat', 'cool', 'off', 'heat_cool'], target_temp_low: 19, target_temp_high: 24 });
+        h.entities = { [id]: { entity_id: id } };
+        window.provider = 'generic_thermostat';
+        window.activeReads = [];
+        h.connection.subscribeEvents = () => new Promise(resolve => {
+          window.activate = () => { window.active = true; resolve(() => {}); };
+        });
+        h.callWS = async ({ entity_id }) => {
+          if (window.active) window.activeReads.push(window.provider);
+          return { entity_id, platform: window.provider };
+        };
+        fixture.addCard({ ...fixture.config, adapter: mode === 'heat' ? 'standard' : 'auto' });
+      }, mode);
+      const pending = await page.evaluate(replacement => {
+        const writable = fixture.cards[0].model().canSet;
+        window.provider = replacement;
+        window.activate();
+        return writable;
+      }, replacement);
+      const enabled = replacement !== 'lyric';
+      expect(await page.evaluate(() => {
+        for (let i = 0; i < 5; i++) fixture.refresh();
+        return [window.activeReads, fixture.cards[0].model().canSet];
+      })).toEqual([[replacement], enabled]);
+      expect(pending).toBe(false);
+      expect(await calls(page)).toEqual([]);
+      const low = increase(page, 'target_temp_low');
+      if (enabled) {
+        await low.click();
+        expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+          payload: { entity_id: 'climate.fixture_thermostat', target_temp_low: 19.5, target_temp_high: 24 } }]);
+      } else {
+        await expect(card(page).locator('[data-adjust]')).toHaveCount(0);
+        await page.evaluate(() => fixture.cards[0]._temperature(19.5, 'target_temp_low'));
+        expect(await calls(page)).toEqual([]);
+      }
+    });
+  }
+}
+
+for (const reply of ['generic_thermostat', 'rejected']) {
+  test(`Lyric initial subscription gap supersedes an unfinished read (${reply})`, async ({ page }) => {
+    await page.evaluate(() => {
+      const h = fixture.hass, id = fixture.config.entity;
+      h.connection.socket = {};
+      h.entities = { [id]: { entity_id: id } };
+      Object.assign(h.states[id].attributes, { supported_features: 2, temperature: null,
+        target_temp_low: 19, target_temp_high: 24 });
+      h.connection.subscribeEvents = async () => () => {};
+      window.gapReads = [];
+      h.callWS = () => new Promise((resolve, reject) => window.gapReads.push({ resolve, reject }));
+      fixture.refresh();
+    });
+    expect(await page.evaluate(() => window.gapReads.length)).toBe(1);
+    await page.evaluate(reply => {
+      const first = window.gapReads[0];
+      if (reply === 'rejected') first.reject(Error('Old read'));
+      else first.resolve({ entity_id: fixture.config.entity, platform: reply });
+    }, reply);
+    expect(await page.evaluate(() => [window.gapReads.length, fixture.cards[0].model().canSet])).toEqual([2, false]);
+    await page.evaluate(() => window.gapReads[1].resolve({ entity_id: fixture.config.entity, platform: 'lyric' }));
+    await expect(card(page).locator('[data-adjust]')).toHaveCount(0);
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test('Lyric initial subscription gap preserves a dispatched mode only through fresh proof', async ({ page }) => {
+  await page.evaluate(() => {
+    fixture.hass.connection.subscribeEvents = () => new Promise(resolve => {
+      window.activate = () => resolve(() => {});
+    });
+  });
+  await partialLyricRange(page, 'heat');
+  await page.evaluate(() => {
+    fixture.behavior = 'pending';
+    fixture.cards[0]._request('set_hvac_mode', { hvac_mode: 'off' });
+  });
+  await page.waitForFunction(() => fixture.pending.length === 1);
+  await page.evaluate(() => {
+    fixture.hass.callWS = () => new Promise(resolve => { window.completeCheck = resolve; });
+    window.activate();
+  });
+  await page.evaluate(() => { fixture.apply(fixture.calls[0]); fixture.pending[0].resolve(); });
+  const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+  expect(await phase()).toBe('accepted');
+  await page.evaluate(() => window.completeCheck({ entity_id: fixture.config.entity, platform: 'lyric' }));
+  expect(await phase()).toBe('observed');
+  expect(await calls(page)).toHaveLength(1);
+});
+
+test('Lyric initial subscription gap blocks a stale Standard pair after a rejected subscription', async ({ page }) => {
+  await page.evaluate(() => {
+    const h = fixture.hass, id = fixture.config.entity;
+    h.connection.socket = {};
+    h.entities = { [id]: { entity_id: id } };
+    h.connection.subscribeEvents = async () => { throw Error('No listener'); };
+    Object.assign(h.states[id].attributes, { supported_features: 2, temperature: null,
+      target_temp_low: 19, target_temp_high: 24 });
+    fixture.refresh();
+  });
+  await expect(increase(page, 'target_temp_low')).toBeDisabled();
+  await page.evaluate(() => {
+    fixture.cards[0]._temperature(19.5, 'target_temp_low');
+    fixture.hass.connection.subscribeEvents = async () => () => {};
+    fixture.refresh();
+  });
+  await expect(increase(page, 'target_temp_low')).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+});
+
 for (const failure of ['rejection', 'invalid unsubscribe']) {
   test(`Lyric range subscription recovery after ${failure} catches missed and subsequent changes`, async ({ page }) => {
     await page.evaluate(failure => {
@@ -2407,6 +2525,41 @@ for (const replacement of ['lyric', 'versatile_thermostat']) {
       await page.evaluate(() => fixture.cards[0]._temperature(20,'target_temp_low'));
       expect(await calls(page)).toEqual([]);
       expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    });
+  }
+}
+
+for (const command of ['temperature', 'mode']) {
+  for (const report of ['newer match', 'newer in place', 'older match', 'newer conflict', 'equal conflict']) {
+    test(`Lyric acknowledgement reconciles reports before the next hass update (${command}, ${report})`, async ({ page }) => {
+      await lyricState(page, 'heat', 20);
+      await page.evaluate(command => {
+        fixture.behavior = 'pending';
+        const c = fixture.cards[0];
+        if (command === 'temperature') c._temperature(22);
+        else c._request('set_hvac_mode', { hvac_mode: 'off' });
+      }, command);
+      await page.waitForFunction(() => fixture.pending.length === 1);
+      await page.evaluate(() => fixture.apply(fixture.calls[0]));
+      const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.presentationStatus.phase);
+      expect(await phase()).toBe('pending');
+      await page.evaluate(({ report, command }) => {
+        const id = fixture.config.entity, state = fixture.hass.states[id];
+        const next = report === 'newer in place' ? state : structuredClone(state);
+        const delta = report === 'older match' ? -1000 : report === 'equal conflict' ? 0 : 1000;
+        next.last_updated = new Date(Date.parse(state.last_updated) + delta).toISOString();
+        if (report.endsWith('conflict')) {
+          if (command === 'temperature') next.attributes.temperature = 19;
+          else next.state = 'heat';
+        }
+        fixture.hass.states[id] = next;
+        fixture.pending[0].resolve();
+      }, { command, report });
+      const expected = ['newer match', 'newer in place'].includes(report) ? 'observed' : 'uncertain';
+      expect(await phase()).toBe(expected);
+      await page.evaluate(() => fixture.refresh());
+      expect(await phase()).toBe(expected);
+      expect(await calls(page)).toHaveLength(1);
     });
   }
 }

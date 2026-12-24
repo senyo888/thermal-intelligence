@@ -84,6 +84,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
   getGridOptions() { return { columns: 6, min_columns: 4, rows: 'auto' }; }
   _retireLookup() {
     this._stopRangeWatch();
+    // A card edit can retain the mapped anchor but starts a new lookup.
+    this._recheckedAnchor = null;
     // An edit or reattachment must not turn provisional display data into
     // verified proof just because the previous request was cancelled.
     const entity = this.config.entity;
@@ -178,11 +180,15 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _recheckMappedConflict(anchor) {
     // Either lookup can finish first. Each new mapped read has a distinct
     // anchor object. A second disagreement must not start a read loop.
-    if (!anchor || anchor === this._recheckedAnchor || this._knownVT.has(this.config.entity)
-        || !this._mappedEvidence().mismatch || this._mappedRegistry.proof.anchor !== anchor) return;
+    if (!anchor || anchor === this._recheckedAnchor
+        || !this._mappedEvidence().needsRecheck || this._mappedRegistry.proof.anchor !== anchor) return;
+    // A saved mapping can reveal a new registry ID for the same VT. Only
+    // another VT read can settle that dispute, never a Standard fallback.
+    const vt = this._knownVT.has(this.config.entity);
+    if (vt && (anchor.platform !== 'versatile_thermostat' || this._identity.platform !== anchor.platform)) return;
     this._recheckedAnchor = anchor;
     this._registryStatus = 'unavailable';
-    this._invalidateIdentity(null);
+    this._invalidateIdentity(vt ? anchor.platform : null);
     this._refreshIdentity();
   }
   _rememberMappedIds(entity, anchor, direct, reset) {
@@ -248,7 +254,12 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const check = this._mappedChecks.get(entity);
     const requiresThermostat = !!check || this._identity?.platform === 'lyric';
     const blocked = (check && check.status !== 'matched') || (requiresThermostat && !verified);
-    return { proof: conflict ? null : proof, mismatch, requiresThermostat, thermostatVerified: pairAgreed && !blocked,
+    // A sparse VT cache can omit IDs from a previous match without
+    // contradicting any field. Request proof once, never from the cache.
+    const cachedVTDispute = matches && blocked && proof.anchor.platform === 'versatile_thermostat'
+      && !this._identity.registryRead;
+    return { proof: conflict ? null : proof, needsRecheck: mismatch || cachedVTDispute,
+      requiresThermostat, thermostatVerified: pairAgreed && !blocked,
       climateIdentity: blocked ? IDENTITY_REQUIRED : this._identity };
   }
   _mappedCapability(model = this.model()) {
@@ -342,8 +353,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (this._rangeWatch !== watch) return stop?.();
       if (typeof stop !== 'function') throw new Error('Registry subscription unavailable');
       watch.stop = stop;
-      // The provider may have changed while registry notifications were lost.
-      if (this._rangeWatchFailures && this._sameSession(watch.session, this._session())) this._recheckRange();
+      // Even the first snapshot can predate the listener. Close that gap
+      // before permitting range edits, also when the old read is in flight.
+      if (this._sameSession(watch.session, this._session())) this._recheckRange(undefined, { activated: true });
     }).catch(() => {
       // Retry on a later update. A retired subscription cannot clear its successor.
       if (this._rangeWatch !== watch) return;
@@ -351,7 +363,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._rangeWatchFailures++;
     });
   }
-  _recheckRange(event) {
+  _recheckRange(event, { activated = false } = {}) {
     const entity = this.config.entity;
     if (!this.isConnected || this._knownVT.has(entity)) return;
     // Keep any disputed provider pinned. A notification invalidates a pending
@@ -362,7 +374,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const partial = this._partialRange();
     const lyric = loading ? this._lyricTargetCheck?.climateIdentity && this._lyricTargetCheck.candidate === expected
       : this._registryStatus === 'verified' && this._identity.platform === 'lyric';
-    if (partial && lyric && metadataUpdate(event, entity)) {
+    // Activation alone does not contradict a dispatched request. This
+    // includes a switch-only check with no transferable climate proof.
+    const continuing = activated && (lyric || this._checkingTargets());
+    if (partial && (continuing || (lyric && metadataUpdate(event, entity)))) {
       // Reuse the observation-only check. A second event still supersedes
       // the pending read, even if the visible fields haven't changed.
       if (loading) this._readAgain = true;
@@ -592,7 +607,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
         // A missing provisional row cannot veto an independent replacement
         // read. Keep confirmed conflicts and VT restrictions until matched.
         const pinned = !expected.provisional || expected.platform === 'versatile_thermostat';
-        if (disagrees || (pinned && expected.platform !== null && entry.platform !== expected.platform)) {
+        if (disagrees || (this._knownVT.has(entity) && entry.platform !== 'versatile_thermostat')
+            || (pinned && expected.platform !== null && entry.platform !== expected.platform)) {
           throw new Error('Registry identity changed during lookup');
         }
       }
@@ -668,7 +684,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   model() {
     const followSource=this._followRegistry.sync(this._hass,this.config.entity,this.isConnected && pluginFollowNeeded(this._hass,this.config.entity));
-    const model=buildModel(this._hass ?? {}, this.config, this._mappedEvidence().climateIdentity,{followSource});
+    const { climateIdentity } = this._mappedEvidence();
+    const waitingForWatch = (this._rangeWatch || this._rangeWatchFailures) && !this._rangeWatch?.stop
+      && !this._knownVT.has(this.config.entity) && climateIdentity?.platform !== 'lyric';
+    const model=buildModel(this._hass ?? {}, this.config, waitingForWatch ? IDENTITY_REQUIRED : climateIdentity,{followSource});
     const status=this._coordinator.presentationStatus;
     if(this._manualFeedback&&this._manualFeedback.tuple!==this._manualTuple())this._manualFeedback=null;
     const manual=model.headerOptions.find(row=>row.key==='control:manual_adjustment');

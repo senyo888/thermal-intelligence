@@ -255,6 +255,37 @@ test('a late report cannot release a pending transport when its timer was delaye
   assert.equal(f.calls.length, 1);
 });
 
+for (const [command, trigger] of [
+  ['temperature', 'timer'], ['mode', 'timer'], ['temperature', 'late identity'],
+  ['mode', 'late identity'], ['temperature', 'late failure'], ['mode', 'late failure'],
+]) {
+  test(`Lyric ${command} timeout distinguishes missing identity proof from a missing report (${trigger})`, async t => {
+    let now = 1000;
+    t.mock.method(Date, 'now', () => now);
+    const f = setup();
+    const context = { hass: f.hass, entity: ENTITY, preview: false };
+    const ready = { ...context, model: { ready: true, temperatureKey: 'single' } };
+    f.coordinator.updateContext(ready);
+    const pending = f.request(command === 'mode' ? { service: 'set_hvac_mode', values: { hvac_mode: 'off' } } : {});
+    f.coordinator.updateContext({ ...context, model: { ready: false, checkingLyric: true, temperatureKey: 'single' } });
+    f.hass.states[ENTITY] = command === 'mode' ? state(19, 1, { state: 'off' }) : state(21, 1);
+    f.coordinator.observe(f.hass.states[ENTITY]);
+    f.transport.resolve();
+    await tick();
+    now += 25;
+    if (trigger === 'timer') f.timeout();
+    else f.coordinator.updateContext(trigger === 'late identity' ? ready : { ...context, model: { ready: false } });
+    const result = await pending;
+    assert.equal(result.phase, 'uncertain');
+    assert.match(result.message, /matching setting/i);
+    assert.match(result.message, /identity/i);
+    assert.doesNotMatch(result.message, /setting was not observed/);
+    f.coordinator.updateContext(ready);
+    assert.equal(f.coordinator.status, result);
+    assert.equal(f.calls.length, 1);
+  });
+}
+
 test("timeout after acceptance is uncertain and does not repeat the command", async () => {
   const f = setup();
   const pending = f.request();
@@ -832,6 +863,32 @@ test('Lyric temperature verification holds only the original dispatched request 
   assert.equal((await f.request()).phase, 'failed');
   assert.equal(f.calls.length, 1);
 });
+
+for (const command of ['temperature', 'mode']) {
+  for (const [conflict, restored] of [[1, 1], [2, 1], [2, 2], [2, 3]]) {
+    test(`Lyric ${command} remembers a conflict at ${conflict} during verification before a match at ${restored}`, async () => {
+      const f = setup();
+      const ready = { hass: f.hass, entity: ENTITY, preview: false,
+        model: { ready: true, temperatureKey: 'single', lyricIdentity: { entity_id: ENTITY, platform: 'lyric' } } };
+      const match = revision => command === 'mode' ? state(19, revision, { state: 'off' }) : state(21, revision);
+      f.coordinator.updateContext(ready);
+      const result = f.request(command === 'mode' ? { service: 'set_hvac_mode', values: { hvac_mode: 'off' } } : {});
+      f.hass.states[ENTITY] = match(1);
+      f.coordinator.observe(f.hass.states[ENTITY]);
+      f.coordinator.updateContext({ ...ready, model: { ready: false, checkingLyric: true, temperatureKey: 'single' } });
+      // The state dictionary can change twice without another hass assignment.
+      f.hass.states[ENTITY] = state(19, conflict);
+      f.transport.resolve();
+      await tick();
+      assert.notEqual(f.coordinator.status.phase, 'observed');
+      f.hass.states[ENTITY] = match(restored);
+      f.coordinator.updateContext(ready);
+      f.timeout();
+      assert.equal((await result).phase, restored > conflict ? 'observed' : 'uncertain');
+      assert.equal(f.calls.length, 1);
+    });
+  }
+}
 
 test('Lyric temperature verification rejects conflicting reports and changed target semantics', async () => {
   for (const change of ['shape', 'contradiction', 'deadline', 'late validation']) {

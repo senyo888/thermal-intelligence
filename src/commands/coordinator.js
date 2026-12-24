@@ -201,10 +201,15 @@ export class CommandCoordinator {
     job.timer = null;
   }
 
-  _timeout(job) {
+  _timeout(job, deadlineContext = this._context) {
+    const checkingIdentity = awaitingLyricProof(deadlineContext, job);
+    if (job.accepted && job.observedMatch && checkingIdentity) {
+      this._finish(job, "uncertain", "Request accepted. A matching setting was reported, but thermostat identity could not be verified before timeout. The request will not be repeated.");
+      return;
+    }
     const message = job.accepted
       ? "Request accepted, but the setting was not observed before timeout. It will not be repeated."
-      : job.observedMatch && !awaitingLyricProof(this._context, job)
+      : job.observedMatch && !checkingIdentity
         ? "A matching setting was observed, but the service response is missing. The request will not be repeated."
         : "The request outcome is uncertain. It will not be repeated.";
     this._finish(job, "uncertain", message);
@@ -212,9 +217,9 @@ export class CommandCoordinator {
 
   // A background tab may receive both reports and service replies before
   // the browser runs an overdue timer. They cannot extend the original window.
-  _expireIfDue(job) {
+  _expireIfDue(job, deadlineContext = this._context) {
     if (!job?.dispatched || Date.now() < job.deadline) return false;
-    this._timeout(job);
+    this._timeout(job, deadlineContext);
     return true;
   }
 
@@ -304,7 +309,8 @@ export class CommandCoordinator {
     if (this._disposed) return this.status;
     const previous = this._context;
     this._context = context({ hass, entity, preview, contextKey, model });
-    if (this._expireIfDue(this._job)) return this.status;
+    // A late registry reply cannot change which evidence was missing at expiry.
+    if (this._expireIfDue(this._job, previous)) return this.status;
     if (this._job && !this._contextStillMatches(this._job)) {
       this._retire(this._job, "Control context changed; the outcome is uncertain.");
     } else if (awaitingLyricProof(this._context, this._job)) {
@@ -538,9 +544,15 @@ export class CommandCoordinator {
       return;
     }
     job.accepted = true;
-    if (job.kind === 'mapped') {
-      // Reconcile the current target before completing from a pre-acknowledgement match.
-      this.observe(this._context.hass?.states?.[job.target]);
+    // A newer report can already be visible before the next hass assignment.
+    // While registry proof is pending, record contradictions too. An older
+    // match restored before the registry answers cannot supersede them.
+    const report = this._context.hass?.states?.[job.target];
+    const stamp = trackingLyric(job) && job.observedMatch ? timestamp(report) : null;
+    const newerMatch = stamp !== null && (job.lastTimestamp === null || stamp > job.lastTimestamp)
+      && matches(report, job.service, job.values, job.kind);
+    if (job.kind === 'mapped' || awaitingLyricProof(this._context, job) || newerMatch) {
+      this.observe(report);
       if (this._job !== job) return;
     }
     if (job.observedMatch && !awaitingLyricProof(this._context, job)) {
