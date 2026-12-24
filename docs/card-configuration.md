@@ -200,7 +200,7 @@ In the development build, the card can show **Lower** and **Upper** targets whil
 
 You can still adjust a normal single target in Heat or Cool. When Lyric reports Auto, shown as **Heat & cool** (`heat_cool`) in TI, you can adjust either end of a valid range.
 
-If an [optional switch](optional-switch-control.md) identifies the thermostat as Lyric first, TI shows the switch state and pauses thermostat adjustments until Home Assistant verifies the thermostat. Selecting **Standard** or refreshing the switch cannot bypass this check. If the results disagree, TI checks the thermostat again. The switch needs both checks to agree before you can confirm an action.
+If an [optional switch](optional-switch-control.md) identifies the thermostat as Lyric first, TI shows the switch state and pauses thermostat adjustments until Home Assistant verifies the thermostat. Selecting **Standard** or refreshing the switch cannot bypass this check. If the results disagree, TI checks the thermostat again. Once both thermostat checks agree, you can use supported adjustments even if the switch is still unavailable.
 
 If a thermostat using the standard climate adapter changes to or from Lyric under the same entity ID, the card discards unfinished edits and checks the registry again. Controls stay paused until Home Assistant confirms the integration, even if you select the Standard adapter or the conflicting entry disappears. After a card edit or reconnect, a known Lyric thermostat also needs a fresh registry check. Once controls return, start a new adjustment.
 

@@ -1913,6 +1913,89 @@ for (const scenario of ['on time', 'expired reply', 'expired rejection', 'label 
   });
 }
 
+for (const failure of ['rejection', 'invalid unsubscribe']) {
+  test(`Lyric range subscription recovery after ${failure} catches missed and subsequent changes`, async ({ page }) => {
+    await page.evaluate(failure => {
+      window.subscriptions = 0;
+      fixture.hass.connection.subscribeEvents = async listener => {
+        if (++window.subscriptions === 1) {
+          if (failure === 'rejection') throw Error('Subscription unavailable');
+          return null;
+        }
+        window.notifyRegistry = listener;
+        return () => { window.stopped = true; };
+      };
+    }, failure);
+    await partialLyricRange(page, 'heat');
+    expect(await page.evaluate(() => window.subscriptions)).toBe(1);
+    await page.evaluate(() => {
+      fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'generic_thermostat' });
+      for (let i = 0; i < 5; i++) fixture.refresh();
+    });
+    expect(await page.evaluate(() => window.subscriptions)).toBe(2);
+    await expect.poll(() => page.evaluate(() => fixture.cards[0].model().canSet)).toBe(true);
+    await page.evaluate(() => {
+      fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'lyric' });
+      window.notifyRegistry({ data: { action: 'update', entity_id: fixture.config.entity } });
+    });
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._identity?.platform)).toBe('lyric');
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    await page.evaluate(() => fixture.cards[0].remove());
+    expect(await page.evaluate(() => window.stopped)).toBe(true);
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test('Lyric range subscription recovery bounds repeated failures and resets after reconnect', async ({ page }) => {
+  await page.evaluate(() => {
+    window.attempts = 0;
+    fixture.hass.connection.subscribeEvents = async () => { window.attempts++; throw Error('Unavailable'); };
+  });
+  await partialLyricRange(page, 'cool');
+  for (let i = 0; i < 6; i++) await page.evaluate(() => fixture.refresh());
+  expect(await page.evaluate(() => window.attempts)).toBe(3);
+  await page.evaluate(() => {
+    fixture.hass.connection.socket = {};
+    fixture.hass.connection.subscribeEvents = async () => { window.attempts++; return () => {}; };
+    fixture.refresh();
+  });
+  await page.evaluate(() => fixture.refresh());
+  expect(await page.evaluate(() => window.attempts)).toBe(4);
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const late of ['success', 'failure']) {
+  test(`Lyric range subscription recovery ignores a retired subscription's late ${late}`, async ({ page }) => {
+    await page.evaluate(() => {
+      window.subscriptions = 0;
+      window.retiredStops = 0;
+      fixture.hass.connection.subscribeEvents = async listener => {
+        if (++window.subscriptions === 1) return new Promise((resolve, reject) => {
+          window.retired = { listener, resolve, reject };
+        });
+        window.currentListener = listener;
+        return () => { window.currentStopped = true; };
+      };
+    });
+    await partialLyricRange(page, 'heat');
+    await page.evaluate(() => { fixture.hass.connection.socket = {}; fixture.refresh(); });
+    await page.evaluate(late => {
+      if (late === 'failure') window.retired.reject(Error('Late rejection'));
+      else window.retired.resolve(() => { window.retiredStops++; });
+    }, late);
+    await page.evaluate(() => {
+      fixture.refresh();
+      fixture.hass.callWS = async ({ entity_id }) => ({ entity_id, platform: 'generic_thermostat' });
+      window.retired.listener({ data: { action: 'remove', entity_id: fixture.config.entity } });
+    });
+    expect(await page.evaluate(() => [window.subscriptions, window.retiredStops, !!window.currentStopped,
+      fixture.cards[0].model().canSet])).toEqual([2, late === 'success' ? 1 : 0, false, false]);
+    await page.evaluate(() => window.currentListener({ data: { action: 'update', entity_id: fixture.config.entity } }));
+    await expect.poll(() => page.evaluate(() => fixture.cards[0].model().canSet)).toBe(true);
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
 test('Lyric range-only registry events retire stale reads, ignore unrelated updates and stop on detach', async ({ page }) => {
   await page.evaluate(() => {
     fixture.hass.connection.subscribeEvents = async (listener, type) => {

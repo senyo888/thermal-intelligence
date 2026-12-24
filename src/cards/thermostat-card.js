@@ -58,6 +58,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // Every entry requires an independent registry read. The platform can be
     // unknown after reconnect, or provisional while the first read is pending.
     this._requiredIdentities = new Map();
+    this._rangeWatchFailures = 0;
     this._open = false; this._activeTarget = 'temperature'; this._registryStatus = 'idle';
     this._coordinator = new CommandCoordinator({ refreshLyric: () => this._refreshLyricOnReply(), onChange: status => {
       this._manualFeedback=null;
@@ -71,6 +72,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     } });
     this._followRegistry = new FollowRegistry(() => this._scheduleRender());
     this._mappedChecks = new Map();
+    this._mappedIdFields = new Map();
     this._mappedRegistry = new MappedRegistry(anchor => this._mappedChanged(anchor));
   }
   static getStubConfig(hass, entities = [], fallback = []) {
@@ -183,31 +185,57 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._invalidateIdentity(null);
     this._refreshIdentity();
   }
+  _rememberMappedIds(entity, anchor, direct, reset) {
+    // Either read can be richer, even for an ordinary thermostat. Keep only
+    // field names as a veto during an outage, never as proof of identity.
+    const fields = reset ? new Set() : this._mappedIdFields.get(entity) ?? new Set();
+    for (const ids of [registryIds(anchor), direct ?? {}]) {
+      for (const [key, value] of Object.entries(ids)) {
+        if (value != null) fields.add(key);
+      }
+    }
+    this._mappedIdFields.set(entity, fields);
+    return fields;
+  }
   _mappedEvidence() {
     const proof = this._mappedRegistry.sync(this._hass, this.config, this.isConnected);
     const verified = this._registryStatus === 'verified' && this._sameSession(this._identityContext, this._session());
     const conflict = verified && proof.anchor
       && (lyricPlatformConflict(this._identity, proof.anchor) || registryIdsConflict(this._identity.verifiedIds, proof.anchor));
     const matches = verified && !conflict && this._identity.platform === proof.anchor?.platform;
-    const agreed = matches && proof.status === 'verified';
+    const pairAgreed = matches && proof.status === 'verified';
     const entity = this.config.entity;
     const restrictiveAnchor = ['lyric', 'versatile_thermostat'].includes(proof.anchor?.platform);
     const previous = this._mappedChecks.get(entity);
     const restricted = restrictiveAnchor || !!previous || this._identity?.platform === 'lyric';
     const mismatch = restricted && verified && !!proof.anchor && !matches;
+    // The two thermostat reads can agree before the optional switch answers.
+    // Only independent, matching registry replies can clear a dispute this way.
+    const exact = matches && sameLyricIds(proof.anchor, this._identity.verifiedIds);
+    const visible = this._hass?.entities?.[entity];
+    const direct = verified ? this._identity.verifiedIds : null;
+    const fields = this._mappedRegistry.ids
+      ? this._rememberMappedIds(entity, proof.anchor, direct, pairAgreed) : [];
+    const lostField = matches && [...fields].some(key => proof.anchor[key] == null && direct[key] == null);
+    const thermostatAgreed = pairAgreed || (exact && this._identity.registryRead
+      && !lostField
+      && (!visible || (visible.entity_id === entity
+        && (!Object.hasOwn(visible, 'platform') || visible.platform === proof.anchor.platform)
+        && !registryIdsConflict(visible, proof.anchor))));
     // A refresh can remove the anchor before the thermostat reply. Only
     // an already matched thermostat can survive that gap. Its earlier
     // identifiers can veto a replacement, never verify the current read.
     const replaced = verified && previous?.anchor
       && (previous.anchor.platform !== this._identity.platform || !sameLyricIds(previous.ids, this._identity.verifiedIds));
-    const unconfirmed = replaced && !(agreed && sameLyricIds(proof.anchor, this._identity.verifiedIds));
-    if ((verified && !this._mappedRegistry.ids) || (agreed && !restrictiveAnchor && !unconfirmed)) {
+    const unconfirmed = replaced && !(thermostatAgreed && exact);
+    if (verified && !this._mappedRegistry.ids) {
+      this._mappedIdFields.delete(entity);
       this._mappedChecks.delete(entity);
-    } else if (mismatch || unconfirmed) {
+    } else if (thermostatAgreed && !restrictiveAnchor && !unconfirmed) {
+      this._mappedChecks.delete(entity);
+    } else if (mismatch || unconfirmed || (restricted && lostField)) {
       this._mappedChecks.set(entity, { ...previous, status: 'disputed' });
-    } else if (restrictiveAnchor && (agreed || previous?.status !== 'disputed')) {
-      // A confirmed dispute needs the full pair. For a first match the
-      // switch lookup can still be pending or unavailable.
+    } else if (restrictiveAnchor && (thermostatAgreed || previous?.status !== 'disputed')) {
       if (matches) this._mappedChecks.set(entity, { status: 'matched', anchor: proof.anchor, ids: this._identity.verifiedIds });
       // Omitted fields neither contradict the last match nor replace its IDs.
       else if (previous?.anchor?.platform !== proof.anchor.platform
@@ -218,7 +246,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const check = this._mappedChecks.get(entity);
     const requiresThermostat = !!check || this._identity?.platform === 'lyric';
     const blocked = (check && check.status !== 'matched') || (requiresThermostat && !verified);
-    return { proof: conflict ? null : proof, mismatch, requiresThermostat, thermostatVerified: agreed && !blocked,
+    return { proof: conflict ? null : proof, mismatch, requiresThermostat, thermostatVerified: pairAgreed && !blocked,
       climateIdentity: blocked ? IDENTITY_REQUIRED : this._identity };
   }
   _mappedCapability(model = this.model()) {
@@ -289,16 +317,17 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _stopRangeWatch() {
     const watch = this._rangeWatch;
     this._rangeWatch = null;
+    this._rangeWatchFailures = 0;
     try { Promise.resolve(watch?.stop?.()).catch(() => {}); } catch { /* A retired callback is inert. */ }
   }
   _syncRangeWatch() {
     const { connection, connected, user } = this._identityContext;
     if (!this.isConnected || !connected || !user || !this._partialRange()
         || typeof connection?.subscribeEvents !== 'function') {
-      if (this._rangeWatch) this._stopRangeWatch();
+      if (this._rangeWatch || this._rangeWatchFailures) this._stopRangeWatch();
       return;
     }
-    if (this._rangeWatch) return;
+    if (this._rangeWatch || this._rangeWatchFailures >= 3) return;
     const watch = this._rangeWatch = { session: this._identityContext, entity: this.config.entity };
     // A replacement may leave both visible IDs and feature bits untouched.
     const changed = event => {
@@ -308,8 +337,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
     Promise.resolve().then(() => this._rangeWatch === watch
       ? connection.subscribeEvents(changed, 'entity_registry_updated') : null).then(stop => {
       if (this._rangeWatch !== watch) return stop?.();
+      if (typeof stop !== 'function') throw new Error('Registry subscription unavailable');
       watch.stop = stop;
-    }).catch(() => { /* Opening the overview still allows a fresh check. */ });
+      // The provider may have changed while registry notifications were lost.
+      if (this._rangeWatchFailures && this._sameSession(watch.session, this._session())) this._recheckRange();
+    }).catch(() => {
+      // Retry on a later update. A retired subscription cannot clear its successor.
+      if (this._rangeWatch !== watch) return;
+      this._rangeWatch = null;
+      this._rangeWatchFailures++;
+    });
   }
   _recheckRange(event) {
     const entity = this.config.entity;
@@ -483,7 +520,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
       return;
     }
     if (validCache && !needsRead && (cachedVT || !this._knownVT.has(entity))) {
-      this._acceptIdentity(cached); return;
+      this._acceptIdentity(cached);
+      this._recheckMappedConflict(this._mappedRegistry.proof.anchor);
+      return;
     }
     if (typeof hass.callWS !== 'function') { this._registryStatus = 'unavailable'; return; }
     // Only failed reads consume the budget. Superseded responses never
@@ -557,7 +596,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (checkingTargets && entry.platform !== 'lyric') {
         this._coordinator.cancel('Thermostat provider changed. Check the current switch state.', { kind: 'mapped' });
       }
-      this._acceptIdentity(entry.platform === 'versatile_thermostat' ? entry : currentVT() ?? entry);
+      const accepted = entry.platform === 'versatile_thermostat' ? entry : currentVT() ?? entry;
+      this._acceptIdentity(accepted, { registryRead: accepted === entry });
     } catch (error) {
       if (token !== this._identityToken || !this._sameSession(session, this._session())) return;
       if (this._repeatIdentityRead()) return;
@@ -592,7 +632,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._recheckMappedConflict(this._mappedRegistry.proof.anchor);
     this._scheduleRender();
   }
-  _acceptIdentity(entry) {
+  _acceptIdentity(entry, { registryRead = false } = {}) {
     const rechecking = this._registryStatus === 'loading' && this._lyricTargetCheck;
     const sameLyric = entry.platform === 'lyric' && rechecking?.climateIdentity && this._checkingTargets()
       && sameLyricIds(rechecking.climateIdentity.verified, entry);
@@ -602,7 +642,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     }
     if (entry.platform === 'lyric') this._requiredIdentities.set(entry.entity_id, { platform: null });
     else this._requiredIdentities.delete(entry.entity_id);
-    this._identity = { entity_id: entry.entity_id, platform: entry.platform, device_id:entry.device_id };
+    this._identity = { entity_id: entry.entity_id, platform: entry.platform, device_id:entry.device_id, registryRead };
     this._identity.verifiedIds = registryIds(entry);
     const visible = this._hass.entities?.[entry.entity_id];
     this._identity.visibleIds = visible ? registryIds(visible) : null;
