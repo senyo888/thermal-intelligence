@@ -202,7 +202,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const verified = this._registryStatus === 'verified' && this._sameSession(this._identityContext, this._session());
     const conflict = verified && proof.anchor
       && (lyricPlatformConflict(this._identity, proof.anchor) || registryIdsConflict(this._identity.verifiedIds, proof.anchor));
-    const matches = verified && !conflict && this._identity.platform === proof.anchor?.platform;
+    const matches = verified && !!proof.anchor && !conflict && this._identity.platform === proof.anchor.platform;
     const pairAgreed = matches && proof.status === 'verified';
     const entity = this.config.entity;
     const restrictiveAnchor = ['lyric', 'versatile_thermostat'].includes(proof.anchor?.platform);
@@ -214,8 +214,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const exact = matches && sameLyricIds(proof.anchor, this._identity.verifiedIds);
     const visible = this._hass?.entities?.[entity];
     const direct = verified ? this._identity.verifiedIds : null;
+    // A verified switch can accompany a sparse thermostat reply. Only a
+    // pair with matching thermostat identifiers can retire earlier fields.
     const fields = this._mappedRegistry.ids
-      ? this._rememberMappedIds(entity, proof.anchor, direct, pairAgreed) : [];
+      ? this._rememberMappedIds(entity, proof.anchor, direct, pairAgreed && exact) : [];
     const lostField = matches && [...fields].some(key => proof.anchor[key] == null && direct[key] == null);
     const thermostatAgreed = pairAgreed || (exact && this._identity.registryRead
       && !lostField
@@ -306,6 +308,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     } else this._knownVT = new Set();
   }
   _invalidateIdentity(platform, { provisional = false } = {}) {
+    if (this._registryStatus === 'verified') this._registryStatus = 'unavailable';
     this._identity = IDENTITY_REQUIRED;
     // Keep a distinct candidate for every change so an earlier reply cannot
     // verify a replacement that switched away and back during the lookup.

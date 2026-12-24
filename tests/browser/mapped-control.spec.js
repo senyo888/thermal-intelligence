@@ -244,6 +244,81 @@ for (const platform of ['lyric', 'versatile_thermostat']) {
   }
 }
 
+for (const change of ['device replacement', 'row removal']) {
+  test(`thermostat recovery after a Lyric ${change} just before detachment`, async ({ page }) => {
+    await pendingThermostat(page, { partial: true });
+    await page.evaluate(() => window.climateRead.resolve());
+    await expect(increase(page)).toBeEnabled();
+    await expect(button(page)).toBeEnabled();
+    await page.evaluate(change => {
+      const id = fixture.config.entity;
+      if (change === 'device replacement') fixture.hass.entities[id].device_id = 'replacement';
+      else delete fixture.hass.entities[id];
+      fixture.cards[0].remove();
+    }, change);
+    expect(await page.evaluate(() => fixture.registryListeners.size)).toBe(0);
+    expect(page.errors).toEqual([]);
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.hass.entities[id] = { entity_id: id };
+      window.climateRead = null;
+      document.querySelector('#cards').append(fixture.cards[0]);
+    });
+    await expect(increase(page)).toBeDisabled();
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(() => window.climateRead.resolve());
+    await expect(increase(page)).toBeEnabled();
+    await expect(button(page)).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const outage of ['stalled', 'failed']) {
+  test(`thermostat recovery keeps earlier IDs through a disputed pair and a ${outage} switch`, async ({ page }) => {
+    await pendingThermostat(page, { partial: true });
+    await page.evaluate(() => window.climateRead.resolve());
+    await expect(increase(page)).toBeEnabled();
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      const sparse = { entity_id: id, platform: 'lyric' };
+      fixture.registry[id] = { ...sparse, unique_id: 'replacement' };
+      fixture.hass.callWS = () => new Promise(resolve => {
+        window.confirmReplacement = () => resolve({ ...fixture.registry[id] });
+      });
+      fixture.configure({ ...fixture.config, name: 'Edited' });
+      // The switch answers, but the mapped thermostat confirms neither ID.
+      fixture.hass.callWS = async ({ entity_id }) => entity_id === id ? sparse : { ...fixture.registry[entity_id] };
+      window.refreshSwitch = () => {
+        for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+      };
+      window.refreshSwitch();
+    });
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('verified');
+    await page.evaluate(() => window.confirmReplacement());
+    await expect(increase(page)).toBeDisabled();
+    await page.evaluate(outage => {
+      fixture.hass.callWS = async ({ entity_id }) => {
+        if (entity_id === fixture.config.entity) return { ...fixture.registry[entity_id] };
+        if (outage === 'stalled') return new Promise(() => {});
+        throw Error('Switch unavailable');
+      };
+      window.refreshSwitch();
+    }, outage);
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.anchor?.unique_id)).toBe('replacement');
+    await page.evaluate(() => { fixture.refresh(); fixture.cards[0]._temperature(21.5); });
+    expect(await calls(page)).toEqual([]);
+    await expect(increase(page)).toBeDisabled();
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(() => {
+      fixture.hass.callWS = async ({ entity_id }) => ({ ...fixture.registry[entity_id] });
+      window.refreshSwitch();
+    });
+    await expect(increase(page)).toBeEnabled();
+    await expect(button(page)).toBeEnabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
 for (const origin of ['ordinary', 'restrictive']) {
   for (const platform of ['lyric', 'versatile_thermostat']) {
     test(`thermostat recovery retains an ID supplied only by the first ${origin} mapping before ${platform}`, async ({ page }) => {
