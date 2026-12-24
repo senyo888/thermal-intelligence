@@ -975,6 +975,57 @@ for (const scenario of [
   });
 }
 
+for (const mode of ['heat', 'cool', 'heat_cool']) {
+  for (const scenario of ['ack first', 'report first', 'recheck', 'other preset', 'different target', 'different device']) {
+    test(`Lyric hold during temperature confirmation in ${mode} (${scenario})`, async ({ page }) => {
+      await page.clock.install();
+      await page.evaluate(({ mode, scenario }) => {
+        if (mode === 'heat_cool') fixture.reset('range');
+        const id = fixture.config.entity, h = fixture.hass, state = h.states[id];
+        state.state = mode;
+        state.attributes.hvac_modes = ['heat', 'cool', 'heat_cool', 'off'];
+        state.attributes.preset_modes = ['NoHold', 'TemporaryHold', 'PermanentHold'];
+        state.attributes.preset_mode = 'NoHold';
+        if (mode === 'heat_cool') state.attributes.temperature = null;
+        window.row = { entity_id: id, id: 'thermostat', platform: 'lyric', device_id: 'device' };
+        h.entities = { [id]: scenario === 'recheck' ? { entity_id: id, id: 'thermostat' } : { ...window.row } };
+        h.connection.socket = {};
+        h.callWS = async () => ({ ...window.row });
+        fixture.behavior = 'pending';
+        fixture.refresh();
+      }, { mode, scenario });
+      await increase(page, mode === 'heat_cool' ? 'target_temp_low' : 'temperature').click();
+      const phase = () => page.evaluate(() => fixture.cards[0]._coordinator.status.phase);
+      const acknowledge = () => page.evaluate(() => fixture.pending[0].resolve());
+      if (scenario === 'ack first') await acknowledge();
+      await page.evaluate(({ scenario, mode }) => {
+        const id = fixture.config.entity, h = fixture.hass;
+        if (scenario === 'recheck') {
+          h.callWS = () => new Promise(resolve => { window.prove = () => resolve({ ...window.row }); });
+          h.states[id].attributes.supported_features ^= mode === 'heat_cool' ? 1 : 2;
+        }
+        if (scenario === 'different device') h.entities[id].device_id = 'replacement';
+        const payload = { ...fixture.calls[0].payload, preset_mode: scenario === 'other preset' ? 'PermanentHold' : 'TemporaryHold' };
+        if (scenario === 'different target') payload[mode === 'heat_cool' ? 'target_temp_high' : 'temperature'] = 23;
+        fixture.apply({ payload });
+      }, { scenario, mode });
+      if (scenario !== 'ack first') {
+        expect(await phase()).not.toBe('observed');
+        await acknowledge();
+      }
+      if (scenario === 'recheck') {
+        expect(await phase()).toBe('accepted');
+        await page.evaluate(() => window.prove());
+      }
+      if (scenario === 'different target') await page.clock.fastForward(10001);
+      const matches = ['ack first', 'report first', 'recheck'].includes(scenario);
+      expect(await phase()).toBe(matches ? 'observed' : 'uncertain');
+      const values = mode === 'heat_cool' ? { target_temp_low:19.5, target_temp_high:24 } : { temperature:21.5 };
+      expect(await calls(page)).toEqual([{ domain:'climate', service:'set_temperature', payload:{ entity_id:'climate.fixture_thermostat', ...values } }]);
+    });
+  }
+}
+
 for (const scenario of [
   'early acknowledgement', 'late acknowledgement', 'late report', 'cool', 'Fahrenheit', 'range', 'second check',
   'mode change', 'changed preset', 'lost single target', 'changed unit', 'changed step', 'changed limits',

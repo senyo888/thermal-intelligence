@@ -59,6 +59,40 @@ function setup(options = {}) {
   return { hass, transport, calls, notifications, callbacks, coordinator, request, timeout };
 }
 
+for (const change of ['expected', 'before dispatch', 'reversed', 'other preset', 'stale report', 'no acknowledgement']) {
+  test(`Lyric hold transition is observation only (${change})`, async () => {
+    const f = setup();
+    const context = { hass: f.hass, entity: ENTITY, preview: false, model: {
+      ready: true, temperatureKey: 'single', lyricIdentity: { entity_id: ENTITY, platform: 'lyric' },
+    } };
+    f.hass.states[ENTITY].attributes.preset_mode = 'NoHold';
+    f.coordinator.updateContext(context);
+    const result = f.request({ validate: () => {
+      if (change === 'before dispatch') f.hass.states[ENTITY].attributes.preset_mode = 'TemporaryHold';
+      return allow();
+    } });
+    if (change === 'before dispatch') {
+      assert.equal(f.calls.length, 0);
+      assert.equal((await result).phase, 'failed');
+      return;
+    }
+    const report = (revision, preset_mode) => {
+      f.hass.states[ENTITY] = state(21, revision, { attributes: { temperature: 21, preset_mode } });
+      f.coordinator.updateContext(context);
+      f.coordinator.observe(f.hass.states[ENTITY]);
+    };
+    report(change === 'stale report' ? 0 : 1, change === 'other preset' ? 'PermanentHold' : 'TemporaryHold');
+    if (change === 'reversed') report(2, 'NoHold');
+    assert.notEqual(f.coordinator.status.phase, 'observed');
+    if (change !== 'no acknowledgement') f.transport.resolve();
+    await tick();
+    f.timeout();
+    assert.equal((await result).phase, change === 'expected' ? 'observed' : 'uncertain');
+    assert.equal(f.calls.length, 1);
+    assert.deepEqual(f.calls[0].payload, { entity_id: ENTITY, temperature: 21 });
+  });
+}
+
 test("default timers retain the browser global receiver when scheduling and clearing", async t => {
   const activeTimers = new Map();
   let scheduled = 0, cleared = 0;

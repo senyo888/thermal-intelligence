@@ -52,7 +52,9 @@ function metadataUpdate(event, entity) {
 // Values themselves can change as the thermostat reports the requested target.
 function temperatureKey(model) {
   if (!model.keys.length || !model.keys.every(key => Number.isFinite(model.targets[key]))) return null;
-  return JSON.stringify([model.state, model.attrs.preset_mode, model.unit, model.min, model.max, model.step, model.keys]);
+  // The coordinator checks the actual preset separately, including the
+  // one-way hold transition Lyric can report after dispatch.
+  return JSON.stringify([model.state, model.unit, model.min, model.max, model.step, model.keys]);
 }
 
 const previewHosts = new Set(['hui-card-preview', 'hui-dialog-edit-card', 'hui-dialog-create-card', 'hui-card-element-editor']);
@@ -182,7 +184,14 @@ export class ThermalIntelligenceCard extends HTMLElement {
       : this._lookupPartialKey === partialRegistryKey(this._hass, entity);
   }
   _mappedChanged(anchor) {
+    const pending = this._requiredIdentities.get(this.config.entity);
+    if (anchor && pending?.switchRead) this._checkSwitchRead(pending, pending.switchRead);
     this._updateContext();
+    this._retryVTCorrection(anchor);
+    this._recheckMappedConflict(anchor);
+    this._scheduleRender();
+  }
+  _retryVTCorrection(anchor) {
     const entity = this.config.entity;
     const correction = this._requiredIdentities.get(entity)?.vtCorrection;
     const visible = this._hass.entities?.[entity];
@@ -194,11 +203,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
         && visible?.entity_id === entity && (!Object.hasOwn(visible, 'platform') || visible.platform === anchor.platform)
         && sameLyricIds(correction.ids, anchor) && !registryIdsConflict(visible, anchor)
         && correction.fields.every(key => confirmsField(key, visible, anchor))) {
-      delete this._requiredIdentities.get(entity).vtCorrection;
       this._refreshIdentity({ correctedVT: { anchor, fields: correction.fields } });
     }
-    this._recheckMappedConflict(anchor);
-    this._scheduleRender();
   }
   _recheckMappedConflict(anchor) {
     // Either lookup can finish first. Each new mapped read has a distinct
@@ -425,9 +431,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
     } else {
       // Activation is not a registry change. Preserve only the independent
       // switch exception from an undisputed timeout on this same row.
-      const timeoutOnly = activated && expected?.timeoutOnly && partial
+      const sameRow = activated && partial
         && this._lookupPartialKey === partialRegistryKey(this._hass, entity);
-      if (!timeoutOnly) this._invalidateIdentity(expected?.platform ?? null, expected);
+      if (!sameRow || !expected?.timeoutOnly) {
+        this._invalidateIdentity(expected?.platform ?? null, expected);
+        // Listener setup alone supersedes an initial read without disputing
+        // the pair. Only a later timeout can grant the switch exception.
+        if (sameRow && loading && !expected && !this._lookupRow && this._registryAttempts === 0) {
+          this._requiredIdentities.get(entity).activationOnly = true;
+        }
+      }
       if (loading && partial) this._readAgain = true;
       else {
         this._identityToken++;
@@ -436,6 +449,21 @@ export class ThermalIntelligenceCard extends HTMLElement {
       }
     }
     this._updateContext(); this._scheduleRender();
+  }
+  _checkSwitchRead(candidate, entry) {
+    // A superseded read cannot verify either control. Keep its identifiers
+    // as a veto if the mapped thermostat is still being looked up.
+    const platform = registryPlatform(entry, this.config.entity);
+    const anchor = this._mappedRegistry.proof.anchor;
+    if (!platform || platform === 'lyric' || platform === 'versatile_thermostat'
+        || registryIdsConflict(this._lookupIds, entry)
+        || (anchor && (platform !== anchor.platform || registryIdsConflict(entry, anchor)))) {
+      delete candidate.activationOnly;
+      delete candidate.timeoutOnly;
+      delete candidate.switchRead;
+    } else {
+      candidate.switchRead = { entity_id: entry.entity_id, platform, ...registryIds(entry) };
+    }
   }
   _queueIdentityChange(partial, cached, reply) {
     const entity = this.config.entity;
@@ -617,12 +645,12 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (token !== this._identityToken || !this._sameSession(session, this._session()) || this.config.entity !== entity) return;
       // A retry already running when the listener activated cannot verify
       // the new snapshot. It can still contradict the switch's proof.
-      if (this._readAgain && expected?.timeoutOnly && entry !== REGISTRY_TIMEOUT && Date.now() < expiresAt) {
-        const anchor = this._mappedRegistry.proof.anchor;
-        if (!anchor || entry?.entity_id !== entity || entry.platform !== anchor.platform || registryIdsConflict(entry, anchor)) {
-          delete expected.timeoutOnly;
-        }
+      const candidate = this._requiredIdentities.get(entity);
+      if (this._readAgain && (candidate?.timeoutOnly || candidate?.activationOnly)
+          && entry !== REGISTRY_TIMEOUT && Date.now() < expiresAt) {
+        this._checkSwitchRead(candidate, entry);
       }
+      if (correctedVT && this._mappedRegistry.proof.anchor !== correctedVT.anchor) throw new Error('VT check superseded');
       if (this._repeatIdentityRead(entry)) return;
       // A late response can win the race in a throttled browser tab.
       if (entry === REGISTRY_TIMEOUT || Date.now() >= expiresAt) throw REGISTRY_TIMEOUT;
@@ -645,8 +673,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       const latest = partialRegistryKey(this._hass, entity);
       const missingDevice = entry.platform === 'lyric' && !Object.hasOwn(entry, 'device_id')
         && (this._lookupIds.device_id != null || current?.device_id != null);
-      if (correctedVT && (this._mappedRegistry.proof.anchor !== correctedVT.anchor
-          || !sameLyricIds(correctedVT.anchor, entry) || current?.entity_id !== entity
+      if (correctedVT && (!sameLyricIds(correctedVT.anchor, entry) || current?.entity_id !== entity
           || !correctedVT.fields.every(key => confirmsField(key, current, entry)))) {
         throw new Error('VT replacement changed during verification');
       }
@@ -681,16 +708,31 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._acceptIdentity(accepted, { registryRead: accepted === entry });
     } catch (error) {
       if (token !== this._identityToken || !this._sameSession(session, this._session())) return;
+      // A mapping refresh can finish on either side of this reply. Keep
+      // the correction pending for a matching new anchor in either order.
+      if (correctedVT && this._mappedRegistry.proof.anchor !== correctedVT.anchor) {
+        this._registryStatus = 'unavailable';
+        this._updateContext();
+        this._retryVTCorrection(this._mappedRegistry.proof.anchor);
+        this._scheduleRender();
+        return;
+      }
+      const requirement = this._requiredIdentities.get(entity);
+      if (correctedVT && requirement) delete requirement.vtCorrection;
       const expired = error === REGISTRY_TIMEOUT || Date.now() >= expiresAt;
-      if (!expired && expected?.timeoutOnly) delete expected.timeoutOnly;
+      if (!expired && requirement) {
+        delete requirement.timeoutOnly;
+        delete requirement.activationOnly;
+        delete requirement.switchRead;
+      }
       if (this._repeatIdentityRead()) return;
       // An expired read, including a late rejection, cannot fall back to
       // an unverified frontend row or an explicitly selected adapter.
       const current = this._hass.entities?.[entity];
       const valid = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim();
-      const requirement = this._requiredIdentities.get(entity);
-      if (expired && !requirement) {
-        this._invalidateIdentity(null, { provisional: true });
+      if (expired && (!requirement || requirement.activationOnly)) {
+        if (!requirement) this._invalidateIdentity(null, { provisional: true });
+        else delete requirement.activationOnly;
         // Only this undisputed timeout can leave an independent switch usable.
         // Replacing the candidate for a conflict or session change drops it.
         if (!this._lookupRow && !valid) this._requiredIdentities.get(entity).timeoutOnly = true;

@@ -212,55 +212,59 @@ for (const [partial, outcome] of [
   });
 }
 
+async function pendingVTCorrection(page, outcome) {
+  await page.clock.install();
+  await setup(page);
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.states[id].attributes.is_ready = true;
+    fixture.registry[id].platform = 'versatile_thermostat';
+    fixture.hass.entities[id] = { ...fixture.registry[id] };
+    fixture.hass.connection.socket = {};
+    fixture.refresh();
+  });
+  await expect(increase(page)).toBeEnabled();
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.registry[id].id = 'replacement';
+    window.reads = 0;
+    fixture.hass.callWS = async ({ entity_id }) => {
+      if (entity_id === id) window.reads++;
+      return { ...fixture.registry[entity_id] };
+    };
+    for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: id } });
+  });
+  for (const delay of [1100, 2100, 4100]) {
+    await page.clock.fastForward(delay);
+    await page.evaluate(() => fixture.refresh());
+  }
+  expect(await page.evaluate(() => window.reads)).toBe(4);
+  await expect(increase(page)).toBeDisabled();
+  await page.evaluate(outcome => {
+    const id = fixture.config.entity, attrs = fixture.hass.states[id].attributes;
+    if (outcome === 'unready') attrs.is_ready = false;
+    if (outcome === 'locked') Object.assign(attrs, { is_lock_configured: true,
+      specific_states: { is_locked: true }, lock_manager: { lock_users: true } });
+    fixture.hass.entities[id].id = 'replacement';
+    const read = fixture.hass.callWS;
+    fixture.hass.callWS = async message => {
+      const reply = await read(message);
+      if (message.entity_id === id && window.reads === 6) {
+        await new Promise(resolve => { window.finish = resolve; });
+        if (outcome === 'rejected') throw Error('Read unavailable');
+        if (outcome === 'missing ID') delete reply.id;
+      }
+      return reply;
+    };
+    fixture.refresh();
+  }, outcome);
+  await expect(increase(page)).toBeDisabled();
+  expect(await page.evaluate(() => window.reads)).toBe(6);
+}
+
 for (const outcome of ['ready', 'locked', 'unready', 'rejected', 'missing ID']) {
   test(`VT corrected registry row after three conflicting reads (${outcome})`, async ({ page }) => {
-    await page.clock.install();
-    await setup(page);
-    await page.evaluate(() => {
-      const id = fixture.config.entity;
-      fixture.hass.states[id].attributes.is_ready = true;
-      fixture.registry[id].platform = 'versatile_thermostat';
-      fixture.hass.entities[id] = { ...fixture.registry[id] };
-      fixture.hass.connection.socket = {};
-      fixture.refresh();
-    });
-    await expect(increase(page)).toBeEnabled();
-    await page.evaluate(() => {
-      const id = fixture.config.entity;
-      fixture.registry[id].id = 'replacement';
-      window.reads = 0;
-      fixture.hass.callWS = async ({ entity_id }) => {
-        if (entity_id === id) window.reads++;
-        return { ...fixture.registry[entity_id] };
-      };
-      for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: id } });
-    });
-    for (const delay of [1100, 2100, 4100]) {
-      await page.clock.fastForward(delay);
-      await page.evaluate(() => fixture.refresh());
-    }
-    expect(await page.evaluate(() => window.reads)).toBe(4);
-    await expect(increase(page)).toBeDisabled();
-    await page.evaluate(outcome => {
-      const id = fixture.config.entity, attrs = fixture.hass.states[id].attributes;
-      if (outcome === 'unready') attrs.is_ready = false;
-      if (outcome === 'locked') Object.assign(attrs, { is_lock_configured: true,
-        specific_states: { is_locked: true }, lock_manager: { lock_users: true } });
-      fixture.hass.entities[id].id = 'replacement';
-      const read = fixture.hass.callWS;
-      fixture.hass.callWS = async message => {
-        const reply = await read(message);
-        if (message.entity_id === id && window.reads === 6) {
-          await new Promise(resolve => { window.finish = resolve; });
-          if (outcome === 'rejected') throw Error('Read unavailable');
-          if (outcome === 'missing ID') delete reply.id;
-        }
-        return reply;
-      };
-      fixture.refresh();
-    }, outcome);
-    await expect(increase(page)).toBeDisabled();
-    expect(await page.evaluate(() => window.reads)).toBe(6);
+    await pendingVTCorrection(page, outcome);
     await page.evaluate(() => window.finish());
     await page.clock.fastForward(20000);
     await page.evaluate(() => { for (let n = 0; n < 8; n++) fixture.refresh(); });
@@ -270,6 +274,49 @@ for (const outcome of ['ready', 'locked', 'unready', 'rejected', 'missing ID']) 
     expect(await calls(page)).toEqual([]);
     await page.evaluate(() => { fixture.cards[0]._temperature(21.5); });
     expect(await calls(page)).toHaveLength(outcome === 'ready' ? 1 : 0);
+  });
+}
+
+for (const order of ['anchor first', 'direct first', 'late rejection', 'timeout', 'changed ID', 'locked', 'failed correction']) {
+  test(`VT superseded correction requires current proof (${order})`, async ({ page }) => {
+    await pendingVTCorrection(page, order === 'late rejection' ? 'rejected' : order);
+    await page.evaluate(order => {
+      const id = fixture.config.entity;
+      fixture.hass.callWS = async ({ entity_id }) => {
+        const row = { ...fixture.registry[entity_id] };
+        if (entity_id !== id) return row;
+        const n = ++window.reads;
+        if (n === 7) {
+          await new Promise(resolve => { window.anchor = resolve; });
+          if (order === 'changed ID') row.id = 'different';
+        }
+        if (n === 8) {
+          await new Promise(resolve => { window.confirm = resolve; });
+          if (order === 'failed correction') throw Error('Unavailable');
+        }
+        return row;
+      };
+      for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+    }, order);
+    if (order !== 'direct first') await page.evaluate(() => window.anchor());
+    if (order === 'timeout') await page.clock.fastForward(10001);
+    else await page.evaluate(() => window.finish());
+    await expect(increase(page)).toBeDisabled();
+    if (order === 'direct first') await page.evaluate(() => window.anchor());
+    const matching = order !== 'changed ID';
+    expect(await page.evaluate(() => window.reads)).toBe(matching ? 8 : 7);
+    await expect(increase(page)).toBeDisabled();
+    if (matching) await page.evaluate(() => window.confirm());
+    if (order === 'timeout') await page.evaluate(() => window.finish());
+    await page.clock.fastForward(60000);
+    await page.evaluate(() => { for (let n = 0; n < 6; n++) fixture.refresh(); });
+    const ready = matching && !['locked', 'failed correction'].includes(order);
+    expect(await page.evaluate(() => window.reads)).toBe(matching ? 8 : 7);
+    await expect(increase(page)).toBeEnabled({ enabled: ready });
+    await expect(button(page)).toBeDisabled();
+    expect(await calls(page)).toEqual([]);
+    await page.evaluate(() => { fixture.cards[0]._temperature(21.5); });
+    expect(await calls(page)).toHaveLength(ready ? 1 : 0);
   });
 }
 
@@ -753,43 +800,115 @@ for (const reply of ['lyric', 'versatile_thermostat', 'persistent conflict']) {
   });
 }
 
+async function pendingRangeListener(page, on = false) {
+  await page.clock.install();
+  await setup(page, { on });
+  await page.evaluate(() => {
+    const id = fixture.config.entity, h = fixture.hass;
+    fixture.cards.pop().remove();
+    h.entities[id] = { entity_id: id };
+    Object.assign(h.states[id].attributes, { supported_features: 2, temperature: null,
+      target_temp_low: 19, target_temp_high: 24 });
+    const read = h.callWS;
+    window.reads = 0;
+    window.pendingReads = {};
+    h.callWS = message => {
+      if (message.entity_id === id && ++window.reads !== 2) {
+        return new Promise((resolve, reject) => {
+          window.reply = { resolve, reject };
+          window.pendingReads[window.reads] = window.reply;
+        });
+      }
+      return read(message);
+    };
+    const subscribe = h.connection.subscribeEvents;
+    h.connection.subscribeEvents = fn => {
+      if (window.activate) return subscribe(fn);
+      return new Promise(resolve => {
+        window.activate = () => resolve(() => {});
+        window.notifyRange = fn;
+      });
+    };
+    // HA can assign hass before the card is attached. The direct read
+    // then reaches its own deadline before the range subscription does.
+    const c = document.createElement('thermal-intelligence-beta-card');
+    c.setConfig({ ...fixture.config, adapter: 'standard' });
+    c.hass = h;
+    c._open = true;
+    fixture.cards.push(c);
+  });
+  await page.clock.fastForward(4000);
+  await page.evaluate(() => document.querySelector('#cards').append(fixture.cards[0]));
+}
+
+for (const outcome of ['silent', 'matching', 'conflicting', 'rejection', 'registry removal', 'invalid retry']) {
+  test(`early range listener followed by a thermostat timeout (${outcome})`, async ({ page }) => {
+    await pendingRangeListener(page);
+    await page.evaluate(() => window.activate());
+    await page.evaluate(outcome => {
+      const id = fixture.config.entity;
+      if (outcome === 'registry removal') window.notifyRange({ data: { entity_id: id, action: 'remove' } });
+      if (outcome === 'rejection') window.reply.reject(Error('Unavailable'));
+      if (outcome === 'matching') window.reply.resolve({ ...fixture.registry[id] });
+      if (outcome === 'conflicting') window.reply.resolve({ ...fixture.registry[id], platform: 'lyric' });
+    }, outcome);
+    await page.clock.fastForward(6100);
+    expect(await page.evaluate(() => window.reads)).toBe(3);
+    if (outcome === 'invalid retry') await page.evaluate(() => window.reply.resolve({}));
+    await page.clock.fastForward(10001);
+    const eligible = ['silent', 'matching'].includes(outcome);
+    await expect(button(page)).toBeEnabled({ enabled: eligible });
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    expect(await calls(page)).toEqual([]);
+    if (eligible) {
+      await button(page).click();
+      await submit(page).click();
+      expect(await calls(page)).toEqual([{ domain: 'switch', service: 'turn_on', payload: { entity_id: 'switch.fixture_aux' } }]);
+    }
+  });
+}
+
+for (const outcome of ['direct first', 'anchor first', 'different ID', 'other platform', 'invalid', 'rejection']) {
+  test(`mapped refresh gap during listener activation (${outcome})`, async ({ page }) => {
+    await pendingRangeListener(page);
+    await page.clock.fastForward(6100);
+    await button(page).click();
+    await expect(submit(page)).toBeEnabled();
+    await page.clock.fastForward(1100);
+    await page.evaluate(() => { fixture.refresh(); window.activate(); });
+    await page.evaluate(() => {
+      for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+    });
+    await expect(submit(page)).toBeDisabled();
+    const resolveAnchor = () => page.evaluate(() => window.pendingReads[4].resolve({ ...fixture.registry[fixture.config.entity] }));
+    if (outcome === 'anchor first') await resolveAnchor();
+    await page.evaluate(outcome => {
+      const reply = { ...fixture.registry[fixture.config.entity] };
+      if (outcome === 'different ID') reply.id = 'changed';
+      if (outcome === 'other platform') reply.platform = 'generic_thermostat';
+      if (outcome === 'invalid') delete reply.entity_id;
+      if (outcome === 'rejection') window.pendingReads[3].reject(Error('Unavailable'));
+      else window.pendingReads[3].resolve(reply);
+    }, outcome);
+    if (outcome !== 'anchor first') {
+      await expect(button(page)).toBeDisabled();
+      await resolveAnchor();
+    }
+    await expect(button(page)).toBeEnabled({ enabled: outcome.endsWith('first') });
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    await page.evaluate(() => { fixture.cards[0]._submitMapped(); });
+    expect(await calls(page)).toEqual([]);
+    await page.evaluate(() => window.pendingReads[5].resolve({ ...fixture.registry[fixture.config.entity] }));
+    await expect(button(page)).toBeEnabled();
+    await expect(submit(page)).toBeDisabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
 for (const outcome of ['matched', 'rejected', 'registry event', 'pending retry rejected', 'pending retry conflicts',
   'provider changed while off', 'provider changed while on']) {
   test(`late range listener activation preserves a timed-out Standard switch until ${outcome}`, async ({ page }) => {
-    await page.clock.install();
-    await setup(page, { on: outcome === 'provider changed while on' });
-    await page.evaluate(() => {
-      const id = fixture.config.entity, h = fixture.hass;
-      fixture.cards.pop().remove();
-      h.entities[id] = { entity_id: id };
-      Object.assign(h.states[id].attributes, { supported_features: 2, temperature: null,
-        target_temp_low: 19, target_temp_high: 24 });
-      const read = h.callWS;
-      window.reads = 0;
-      h.callWS = message => {
-        if (message.entity_id === id && ++window.reads !== 2) {
-          return new Promise((resolve, reject) => { window.reply = { resolve, reject }; });
-        }
-        return read(message);
-      };
-      const subscribe = h.connection.subscribeEvents;
-      h.connection.subscribeEvents = fn => {
-        if (window.activate) return subscribe(fn);
-        return new Promise(resolve => {
-          window.activate = () => resolve(() => {});
-          window.notifyRange = fn;
-        });
-      };
-      // HA can assign hass before the card is attached. The direct read
-      // then reaches its own deadline before the range subscription does.
-      const c = document.createElement('thermal-intelligence-beta-card');
-      c.setConfig({ ...fixture.config, adapter: 'standard' });
-      c.hass = h;
-      c._open = true;
-      fixture.cards.push(c);
-    });
-    await page.clock.fastForward(4000);
-    await page.evaluate(() => document.querySelector('#cards').append(fixture.cards[0]));
+    await pendingRangeListener(page, outcome === 'provider changed while on');
     await page.clock.fastForward(6100);
     await button(page).click();
     await expect(submit(page)).toBeEnabled();

@@ -263,9 +263,19 @@ export class CommandCoordinator {
         && !['unknown', 'unavailable'].includes(states[job.context.entity].state);
     }
     if (trackingLyric(job)) {
-      if (job.service === 'set_temperature' && job.temperatureKey !== this._context.temperatureKey) return false;
       const current = this._context.hass.states?.[job.target];
-      return current?.entity_id === job.target && HVAC_MODES.has(current.state);
+      if (current?.entity_id !== job.target || !HVAC_MODES.has(current.state)) return false;
+      if (job.service !== 'set_temperature') return true;
+      if (job.temperatureKey !== this._context.temperatureKey) return false;
+      const preset = current.attributes?.preset_mode;
+      if (preset === job.temperaturePreset) return true;
+      // Lyric can start a temporary hold as part of a temperature request.
+      // Follow that change only once. It does not confirm the target.
+      if (!job.dispatched || job.lyricIdentity?.platform !== 'lyric'
+          || !['heat', 'cool', 'heat_cool'].includes(job.baselineState)
+          || job.temperaturePreset !== 'NoHold' || preset !== 'TemporaryHold') return false;
+      job.temperaturePreset = preset;
+      return true;
     }
     if (job.kind !== 'lock') return same;
     const state = this._context.hass?.states?.[job.context.entity];
@@ -403,6 +413,7 @@ export class CommandCoordinator {
       baselineState: baseline?.state,
       lyricIdentity: kind === 'climate' ? this._context.lyricIdentity : null,
       temperatureKey: service === 'set_temperature' ? this._context.temperatureKey : null,
+      temperaturePreset: service === 'set_temperature' ? baseline?.attributes?.preset_mode : undefined,
       ...(kind === 'lock' ? { lockSettings: lockSettings(facts), baselineLocked: facts.locked } : {}),
       call: hass.callService.bind(hass), baseline,
       lastObservation: baseline, lastTimestamp: kind === 'mapped' ? switchTimestamp(baseline) : timestamp(baseline),
