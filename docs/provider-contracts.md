@@ -60,7 +60,7 @@ A replacement can keep the same visible identifiers and range-only support. Whil
 
 When Home Assistant supports registry notifications, TI checks the range-only thermostat again as soon as the listener becomes active, including on the first connection. A provider change can occur between the first read and activation. An earlier Standard response cannot enable edits during this gap. If a read is still pending, TI waits for it to finish or time out before requesting a fresh response. A request already sent can still be observed if its identity and settings remain valid.
 
-If the range-only registry subscription fails, TI retries on later Home Assistant updates, up to three attempts. Standard controls on the incomplete row stay paused until the listener and fresh check succeed. After three failures, reconnect to start again. A late result from a retired subscription cannot replace the current listener.
+Each attempt to start the range-only registry listener has its own ten-second deadline. If setup fails or times out, TI retries on later Home Assistant updates, up to three attempts. Standard thermostat adjustments on the incomplete row stay paused until the listener and fresh check succeed. After three failures, reconnect to start again. TI ignores callbacks from a retired listener and unsubscribes if setup finishes late.
 
 A display row that disappears during an initial lookup cannot grant controls after a failed read. If that temporary row and the initial response disagree about Lyric, controls stay paused for a new independent check.
 
@@ -76,11 +76,15 @@ For this confirmation, Home Assistant can omit an absent device ID or report it 
 
 The mapped switch and the thermostat run separate registry checks. If the mapping identifies Lyric or VT first, TI requires current thermostat verification before sending climate commands, even with Standard selected. This applies even if the switch lookup stalls or fails. If the two checks disagree about a standard thermostat, TI makes one independent recheck for that mapping result, whichever reply arrived first. Rendering the card does not repeat the check.
 
+If a Standard thermostat keeps the same integration but changes registry identifiers, both checks must supply and agree on the disputed fields. Missing or blank identifiers cannot settle a dispute. If both checks report that a device or configuration entry is no longer linked, they must agree on the thermostat’s registry entry ID. That agreement can restore thermostat adjustments while the switch remains unavailable. After a conflict, open a new switch confirmation once the checks succeed.
+
 If a refresh interrupts the first check or a disputed recheck, the card remembers unresolved Lyric or VT evidence. An older thermostat reply cannot restore controls on its own. A conflicting cached thermostat row triggers the same independent recheck as a conflicting registry reply.
 
 If the switch lookup stalls or fails, thermostat adjustments can resume once both current thermostat reads agree on the provider and identifiers. A cached row alone cannot settle a dispute. Neither can two replies that omit a previously known identifier. VT readiness and lock checks still apply. The switch stays disabled until Home Assistant verifies the pair.
 
 A saved switch mapping can also reveal that VT has a new registry ID under the same climate entity. TI checks the thermostat independently once for that mapping result. After a reconnect or card edit, the dashboard may omit identifiers from the previous match. TI requests fresh evidence if those omissions leave the thermostat unverified. Matching VT evidence can restore thermostat controls without a card edit. The optional switch stays unsupported for VT.
+
+There is one exception to the three-failure limit. If the last VT read conflicts with the dashboard’s registry identifiers, TI can make one final read when the dashboard corrects those fields and a new mapping lookup confirms the same VT replacement. The final read must independently confirm the replacement. VT readiness and lock checks still apply. Another failure requires a new session.
 
 For Lyric, TI shows the reported switch state and waits for both checks to agree before allowing a switch action. On first load, a complete matching registry entry in the dashboard can still verify the thermostat after a failed read. A timeout, a conflicting entry or a required independent recheck rules out that fallback. Later changes in target support can require another check. A switch request that TI already sent can still be tracked through those checks, including when Home Assistant represents an absent device ID by omitting the field or reporting `null`. New actions stay disabled until verification succeeds. A changed mapping, a different provider or an unavailable thermostat clears the earlier feedback.
 

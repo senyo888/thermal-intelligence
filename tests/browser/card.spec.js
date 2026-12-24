@@ -2064,6 +2064,71 @@ for (const failure of ['rejection', 'invalid unsubscribe']) {
   });
 }
 
+for (const outcome of ['late resolution', 'late rejection', 'delayed timer', 'Lyric replacement']) {
+  test(`Lyric range listener deadline protects the next watch after ${outcome}`, async ({ page }) => {
+    await page.clock.install();
+    await page.evaluate(() => {
+      const h = fixture.hass, id = fixture.config.entity;
+      h.connection.socket = {};
+      h.entities = { [id]: { entity_id: id } };
+      Object.assign(h.states[id].attributes, { supported_features: 2, temperature: null,
+        target_temp_low: 19, target_temp_high: 24 });
+      window.reads = 0;
+      h.callWS = async () => ({ entity_id: id, platform: ++window.reads === 1 ? 'generic_thermostat' : window.provider });
+      window.listeners = [];
+      window.stops = 0;
+      h.connection.subscribeEvents = fn => new Promise((resolve, reject) => {
+        window.listeners.push({ fn, resolve, reject });
+      });
+      fixture.refresh();
+    });
+    await expect(increase(page, 'target_temp_low')).toBeDisabled();
+    if (outcome === 'delayed timer') await page.evaluate(() => {
+      const now = Date.now();
+      Date.now = () => now + 10000;
+      window.listeners[0].resolve(() => { window.stops++; });
+    });
+    else await page.clock.fastForward(10001);
+    await page.evaluate(() => { for (let n = 0; n < 5; n++) fixture.refresh(); });
+    expect(await page.evaluate(() => window.listeners.length)).toBe(2);
+    await expect(increase(page, 'target_temp_low')).toBeDisabled();
+    await page.evaluate(outcome => {
+      window.provider = outcome === 'Lyric replacement' ? 'lyric' : 'generic_thermostat';
+      window.listeners[1].resolve(() => { window.stops++; });
+    }, outcome);
+    await page.evaluate(outcome => {
+      const old = window.listeners[0];
+      if (outcome === 'late rejection') old.reject(Error('Retired'));
+      else if (outcome !== 'delayed timer') old.resolve(() => { window.stops++; });
+      old.fn({ data: { action: 'remove', entity_id: fixture.config.entity } });
+      fixture.refresh();
+    }, outcome);
+    expect(await page.evaluate(() => [window.stops, window.reads, fixture.cards[0].model().canSet]))
+      .toEqual([outcome === 'late rejection' ? 0 : 1, 2, outcome !== 'Lyric replacement']);
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test('Lyric range listener deadlines stop after three attempts until a new session', async ({ page }) => {
+  await page.clock.install();
+  await page.evaluate(() => {
+    window.attempts = 0;
+    fixture.hass.connection.subscribeEvents = () => {
+      window.attempts++;
+      return new Promise(() => {});
+    };
+  });
+  await partialLyricRange(page, 'cool');
+  for (let i = 0; i < 5; i++) {
+    await page.clock.fastForward(10001);
+    await page.evaluate(() => fixture.refresh());
+  }
+  expect(await page.evaluate(() => window.attempts)).toBe(3);
+  await page.evaluate(() => { fixture.hass.connection.socket = {}; fixture.refresh(); });
+  expect(await page.evaluate(() => window.attempts)).toBe(4);
+  expect(await calls(page)).toEqual([]);
+});
+
 test('Lyric range subscription recovery bounds repeated failures and resets after reconnect', async ({ page }) => {
   await page.evaluate(() => {
     window.attempts = 0;

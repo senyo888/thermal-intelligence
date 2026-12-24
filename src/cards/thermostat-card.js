@@ -25,8 +25,17 @@ const format = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined
 const REGISTRY_TIMEOUT_MS = 10000;
 const REGISTRY_TIMEOUT = Symbol('Registry read timed out');
 const registryKey = row => JSON.stringify(registryIds(row));
+const conflictingFields = (ids, row) => Object.keys(ids).filter(key => registryIdsConflict({ [key]: ids[key] }, row));
 const registryPlatform = (row, entity) => row?.entity_id === entity && typeof row.platform === 'string' && row.platform.trim()
   ? row.platform : null;
+
+function confirmsField(key, left, right) {
+  if (!Object.hasOwn(left, key) || !Object.hasOwn(right, key)) return false;
+  // HA allows an unlinked device or config entry. Agreement on absence
+  // still needs a real registry ID to settle a previous conflict.
+  if ((key === 'device_id' || key === 'config_entry_id') && left[key] == null && right[key] == null) key = 'id';
+  return typeof left[key] === 'string' && left[key].trim() !== '' && left[key] === right[key];
+}
 
 function metadataUpdate(event, entity) {
   const data = ownValue(event, 'data');
@@ -174,6 +183,20 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _mappedChanged(anchor) {
     this._updateContext();
+    const entity = this.config.entity;
+    const correction = this._requiredIdentities.get(entity)?.vtCorrection;
+    const visible = this._hass.entities?.[entity];
+    // Three independent reads can fail against a lagging frontend row.
+    // Only a new mapped read and a correction of every disputed field
+    // can justify one final VT lookup. Neither can grant controls.
+    if (correction && this._registryStatus === 'unavailable' && this._registryAttempts === 3
+        && anchor?.platform === 'versatile_thermostat' && this._mappedRegistry.proof.anchor === anchor
+        && visible?.entity_id === entity && (!Object.hasOwn(visible, 'platform') || visible.platform === anchor.platform)
+        && sameLyricIds(correction.ids, anchor) && !registryIdsConflict(visible, anchor)
+        && correction.fields.every(key => confirmsField(key, visible, anchor))) {
+      delete this._requiredIdentities.get(entity).vtCorrection;
+      this._refreshIdentity({ correctedVT: { anchor, fields: correction.fields } });
+    }
     this._recheckMappedConflict(anchor);
     this._scheduleRender();
   }
@@ -206,15 +229,16 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _mappedEvidence() {
     const proof = this._mappedRegistry.sync(this._hass, this.config, this.isConnected);
     const verified = this._registryStatus === 'verified' && this._sameSession(this._identityContext, this._session());
-    const conflict = verified && proof.anchor
-      && (lyricPlatformConflict(this._identity, proof.anchor) || registryIdsConflict(this._identity.verifiedIds, proof.anchor));
-    const matches = verified && !!proof.anchor && !conflict && this._identity.platform === proof.anchor.platform;
+    const conflict = verified && !!proof.anchor
+      && (this._identity.platform !== proof.anchor.platform || registryIdsConflict(this._identity.verifiedIds, proof.anchor));
+    const matches = verified && !!proof.anchor && !conflict;
     const pairAgreed = matches && proof.status === 'verified';
     const entity = this.config.entity;
     const restrictiveAnchor = ['lyric', 'versatile_thermostat'].includes(proof.anchor?.platform);
     const previous = this._mappedChecks.get(entity);
     const restricted = restrictiveAnchor || !!previous || this._identity?.platform === 'lyric';
-    const mismatch = restricted && verified && !!proof.anchor && !matches;
+    const ordinaryConflict = conflict && !restrictiveAnchor && !this._knownVT.has(entity) && this._identity.platform !== 'lyric';
+    const mismatch = (restricted && conflict) || ordinaryConflict;
     // The two thermostat reads can agree before the optional switch answers.
     // Only independent, matching registry replies can clear a dispute this way.
     const exact = matches && sameLyricIds(proof.anchor, this._identity.verifiedIds);
@@ -224,7 +248,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // pair with matching thermostat identifiers can retire earlier fields.
     const fields = this._mappedRegistry.ids
       ? this._rememberMappedIds(entity, proof.anchor, direct, pairAgreed && exact) : [];
-    const lostField = matches && [...fields].some(key => proof.anchor[key] == null && direct[key] == null);
+    // A confirmed unlink on a Standard thermostat is not an omitted
+    // field, even when its optional switch has not answered.
+    const lostField = matches && [...fields].some(key => proof.anchor[key] == null && direct[key] == null
+      && (restrictiveAnchor || !previous?.disputed?.has(key) || !confirmsField(key, proof.anchor, direct)));
     const thermostatAgreed = pairAgreed || (exact && this._identity.registryRead
       && !lostField
       && (!visible || (visible.entity_id === entity
@@ -235,14 +262,20 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // identifiers can veto a replacement, never verify the current read.
     const replaced = verified && previous?.anchor
       && (previous.anchor.platform !== this._identity.platform || !sameLyricIds(previous.ids, this._identity.verifiedIds));
-    const unconfirmed = replaced && !(thermostatAgreed && exact);
+    // A Standard replacement must prove the fields that actually changed.
+    // Two sparse rows omitting the disputed ID cannot settle that conflict.
+    const disputed = new Set(previous?.disputed);
+    if (ordinaryConflict) for (const key of conflictingFields(direct, proof.anchor)) disputed.add(key);
+    const missingProof = disputed.size > 0 && (!matches || !this._identity.registryRead
+      || [...disputed].some(key => !confirmsField(key, proof.anchor, direct)));
+    const unconfirmed = missingProof || (replaced && !(thermostatAgreed && exact));
     if (verified && !this._mappedRegistry.ids) {
       this._mappedIdFields.delete(entity);
       this._mappedChecks.delete(entity);
     } else if (thermostatAgreed && !restrictiveAnchor && !unconfirmed) {
       this._mappedChecks.delete(entity);
     } else if (mismatch || unconfirmed || (restricted && lostField)) {
-      this._mappedChecks.set(entity, { ...previous, status: 'disputed' });
+      this._mappedChecks.set(entity, { ...previous, disputed, status: 'disputed' });
     } else if (restrictiveAnchor && (thermostatAgreed || previous?.status !== 'disputed')) {
       if (matches) this._mappedChecks.set(entity, { status: 'matched', anchor: proof.anchor, ids: this._identity.verifiedIds });
       // Omitted fields neither contradict the last match nor replace its IDs.
@@ -258,7 +291,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // contradicting any field. Request proof once, never from the cache.
     const cachedVTDispute = matches && blocked && proof.anchor.platform === 'versatile_thermostat'
       && !this._identity.registryRead;
-    return { proof: conflict ? null : proof, needsRecheck: mismatch || cachedVTDispute,
+    return { proof: conflict ? null : proof, needsRecheck: mismatch || cachedVTDispute || (matches && missingProof),
       requiresThermostat, thermostatVerified: pairAgreed && !blocked,
       climateIdentity: blocked ? IDENTITY_REQUIRED : this._identity };
   }
@@ -330,6 +363,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _stopRangeWatch() {
     const watch = this._rangeWatch;
+    clearTimeout(watch?.timer);
     this._rangeWatch = null;
     this._rangeWatchFailures = 0;
     try { Promise.resolve(watch?.stop?.()).catch(() => {}); } catch { /* A retired callback is inert. */ }
@@ -348,20 +382,26 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (this._rangeWatch === watch && this._sameSession(watch.session, this._session())
           && registryEventAffects(event, [watch.entity])) this._recheckRange(event);
     };
+    const failed = () => {
+      // Retry on a later update. A retired subscription cannot clear its successor.
+      if (this._rangeWatch !== watch) return;
+      clearTimeout(watch.timer);
+      this._rangeWatch = null;
+      this._rangeWatchFailures++;
+    };
+    const expiresAt = Date.now() + REGISTRY_TIMEOUT_MS;
+    watch.timer = setTimeout(failed, REGISTRY_TIMEOUT_MS);
     Promise.resolve().then(() => this._rangeWatch === watch
       ? connection.subscribeEvents(changed, 'entity_registry_updated') : null).then(stop => {
-      if (this._rangeWatch !== watch) return stop?.();
+      if (Date.now() >= expiresAt) failed();
+      if (this._rangeWatch !== watch) return typeof stop === 'function' ? stop() : undefined;
       if (typeof stop !== 'function') throw new Error('Registry subscription unavailable');
+      clearTimeout(watch.timer);
       watch.stop = stop;
       // Even the first snapshot can predate the listener. Close that gap
       // before permitting range edits, also when the old read is in flight.
       if (this._sameSession(watch.session, this._session())) this._recheckRange(undefined, { activated: true });
-    }).catch(() => {
-      // Retry on a later update. A retired subscription cannot clear its successor.
-      if (this._rangeWatch !== watch) return;
-      this._rangeWatch = null;
-      this._rangeWatchFailures++;
-    });
+    }).catch(failed);
   }
   _recheckRange(event, { activated = false } = {}) {
     const entity = this.config.entity;
@@ -383,7 +423,11 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (loading) this._readAgain = true;
       this._refreshIdentity({ recheckRange: true });
     } else {
-      this._invalidateIdentity(expected?.platform ?? null, expected);
+      // Activation is not a registry change. Preserve only the independent
+      // switch exception from an undisputed timeout on this same row.
+      const timeoutOnly = activated && expected?.timeoutOnly && partial
+        && this._lookupPartialKey === partialRegistryKey(this._hass, entity);
+      if (!timeoutOnly) this._invalidateIdentity(expected?.platform ?? null, expected);
       if (loading && partial) this._readAgain = true;
       else {
         this._identityToken++;
@@ -448,7 +492,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._updateContext(); this._scheduleRender();
     return true;
   }
-  async _refreshIdentity({ recheckRange = false, continuation = null } = {}) {
+  async _refreshIdentity({ recheckRange = false, continuation = null, correctedVT = null } = {}) {
     const hass = this._hass, entity = this.config.entity;
     if (!hass || !entity) { this._registryStatus = 'idle'; return; }
     this._syncIdentityContext();
@@ -545,7 +589,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if (typeof hass.callWS !== 'function') { this._registryStatus = 'unavailable'; return; }
     // Only failed reads consume the budget. Superseded responses never
     // verify a candidate and cannot prevent the latest check from starting.
-    if (this._registryAttempts >= 3 || Date.now() < this._registryRetryAt) return;
+    if (!correctedVT && (this._registryAttempts >= 3 || Date.now() < this._registryRetryAt)) return;
     this._readAgain = false;
     const session = this._session();
     const currentVT = () => {
@@ -571,6 +615,14 @@ export class ThermalIntelligenceCard extends HTMLElement {
       });
       const entry = await Promise.race([request, deadline]);
       if (token !== this._identityToken || !this._sameSession(session, this._session()) || this.config.entity !== entity) return;
+      // A retry already running when the listener activated cannot verify
+      // the new snapshot. It can still contradict the switch's proof.
+      if (this._readAgain && expected?.timeoutOnly && entry !== REGISTRY_TIMEOUT && Date.now() < expiresAt) {
+        const anchor = this._mappedRegistry.proof.anchor;
+        if (!anchor || entry?.entity_id !== entity || entry.platform !== anchor.platform || registryIdsConflict(entry, anchor)) {
+          delete expected.timeoutOnly;
+        }
+      }
       if (this._repeatIdentityRead(entry)) return;
       // A late response can win the race in a throttled browser tab.
       if (entry === REGISTRY_TIMEOUT || Date.now() >= expiresAt) throw REGISTRY_TIMEOUT;
@@ -593,10 +645,20 @@ export class ThermalIntelligenceCard extends HTMLElement {
       const latest = partialRegistryKey(this._hass, entity);
       const missingDevice = entry.platform === 'lyric' && !Object.hasOwn(entry, 'device_id')
         && (this._lookupIds.device_id != null || current?.device_id != null);
+      if (correctedVT && (this._mappedRegistry.proof.anchor !== correctedVT.anchor
+          || !sameLyricIds(correctedVT.anchor, entry) || current?.entity_id !== entity
+          || !correctedVT.fields.every(key => confirmsField(key, current, entry)))) {
+        throw new Error('VT replacement changed during verification');
+      }
       if (missingDevice || (this._lookupRange && !latest && !this._checkingTargets())
           || (latest && latest !== partial) || registryIdsConflict(this._lookupIds, current)
           || registryIdsConflict(this._lookupIds, entry) || registryIdsConflict(current, entry)) {
         this._invalidateIdentity(expected?.platform ?? null, expected);
+        if (this._registryAttempts === 2 && this._knownVT.has(entity) && this._mappedRegistry.ids
+            && entry.platform === 'versatile_thermostat' && current?.entity_id === entity && registryIdsConflict(current, entry)) {
+          const ids = registryIds(entry);
+          this._requiredIdentities.get(entity).vtCorrection = { ids, fields: conflictingFields(ids, current) };
+        }
         throw new Error('Registry row changed during lookup');
       }
       if (expected) {
@@ -619,14 +681,14 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._acceptIdentity(accepted, { registryRead: accepted === entry });
     } catch (error) {
       if (token !== this._identityToken || !this._sameSession(session, this._session())) return;
+      const expired = error === REGISTRY_TIMEOUT || Date.now() >= expiresAt;
+      if (!expired && expected?.timeoutOnly) delete expected.timeoutOnly;
       if (this._repeatIdentityRead()) return;
       // An expired read, including a late rejection, cannot fall back to
       // an unverified frontend row or an explicitly selected adapter.
       const current = this._hass.entities?.[entity];
       const valid = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim();
-      const expired = error === REGISTRY_TIMEOUT || Date.now() >= expiresAt;
       const requirement = this._requiredIdentities.get(entity);
-      if (!expired && requirement?.timeoutOnly) delete requirement.timeoutOnly;
       if (expired && !requirement) {
         this._invalidateIdentity(null, { provisional: true });
         // Only this undisputed timeout can leave an independent switch usable.
