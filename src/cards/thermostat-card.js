@@ -70,8 +70,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._scheduleRender();
     } });
     this._followRegistry = new FollowRegistry(() => this._scheduleRender());
-    this._mappedVerificationRequired = new Set();
-    this._mappedDisputes = new Set();
+    this._mappedChecks = new Map();
     this._mappedRegistry = new MappedRegistry(anchor => this._mappedChanged(anchor));
   }
   static getStubConfig(hass, entities = [], fallback = []) {
@@ -171,15 +170,18 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _mappedChanged(anchor) {
     this._updateContext();
-    // Only a fresh anchor can trigger this read. A sparse frontend row may
-    // never publish the provider change. Rendering cannot restart the lookup.
-    if (anchor && this._mappedRegistry.proof.anchor === anchor
-        && this._mappedEvidence().mismatch && !this._knownVT.has(this.config.entity)) {
-      this._registryStatus = 'unavailable';
-      this._invalidateIdentity(null);
-      this._refreshIdentity();
-    }
+    this._recheckMappedConflict(anchor);
     this._scheduleRender();
+  }
+  _recheckMappedConflict(anchor) {
+    // Either lookup can finish first. Each new mapped read has a distinct
+    // anchor object. A second disagreement must not start a read loop.
+    if (!anchor || anchor === this._recheckedAnchor || this._knownVT.has(this.config.entity)
+        || !this._mappedEvidence().mismatch || this._mappedRegistry.proof.anchor !== anchor) return;
+    this._recheckedAnchor = anchor;
+    this._registryStatus = 'unavailable';
+    this._invalidateIdentity(null);
+    this._refreshIdentity();
   }
   _mappedEvidence() {
     const proof = this._mappedRegistry.sync(this._hass, this.config, this.isConnected);
@@ -188,22 +190,36 @@ export class ThermalIntelligenceCard extends HTMLElement {
       && (lyricPlatformConflict(this._identity, proof.anchor) || registryIdsConflict(this._identity.verifiedIds, proof.anchor));
     const matches = verified && !conflict && this._identity.platform === proof.anchor?.platform;
     const agreed = matches && proof.status === 'verified';
-    // A mapping refresh can change the reported platform before the
-    // thermostat lookup finishes. Retain only the need for verification
-    // until both current checks agree on a replacement provider.
     const entity = this.config.entity;
-    if (['lyric', 'versatile_thermostat'].includes(proof.anchor?.platform)) this._mappedVerificationRequired.add(entity);
-    else if (agreed) this._mappedVerificationRequired.delete(entity);
-    const restricted = this._mappedVerificationRequired.has(entity) || this._identity?.platform === 'lyric';
-    // A replacement reply creates a new identity object. Keep the dispute
-    // with the entity until current checks agree, even across overlapping
-    // refreshes. Removing the optional mapping leaves the thermostat check.
+    const restrictiveAnchor = ['lyric', 'versatile_thermostat'].includes(proof.anchor?.platform);
+    const previous = this._mappedChecks.get(entity);
+    const restricted = restrictiveAnchor || !!previous || this._identity?.platform === 'lyric';
     const mismatch = restricted && verified && !!proof.anchor && !matches;
-    if (mismatch) this._mappedDisputes.add(entity);
-    else if (agreed || (verified && !this._mappedRegistry.ids)) this._mappedDisputes.delete(entity);
-    const disputed = this._mappedDisputes.has(entity);
-    return { proof: conflict ? null : proof, mismatch, requiresThermostat: restricted || disputed, thermostatVerified: agreed,
-      climateIdentity: disputed || (restricted && !verified) ? IDENTITY_REQUIRED : this._identity };
+    // A refresh can remove the anchor before the thermostat reply. Only
+    // an already matched thermostat can survive that gap. Its earlier
+    // identifiers can veto a replacement, never verify the current read.
+    const replaced = verified && previous?.anchor
+      && (previous.anchor.platform !== this._identity.platform || !sameLyricIds(previous.ids, this._identity.verifiedIds));
+    const unconfirmed = replaced && !(agreed && sameLyricIds(proof.anchor, this._identity.verifiedIds));
+    if ((verified && !this._mappedRegistry.ids) || (agreed && !restrictiveAnchor && !unconfirmed)) {
+      this._mappedChecks.delete(entity);
+    } else if (mismatch || unconfirmed) {
+      this._mappedChecks.set(entity, { ...previous, status: 'disputed' });
+    } else if (restrictiveAnchor && (agreed || previous?.status !== 'disputed')) {
+      // A confirmed dispute needs the full pair. For a first match the
+      // switch lookup can still be pending or unavailable.
+      if (matches) this._mappedChecks.set(entity, { status: 'matched', anchor: proof.anchor, ids: this._identity.verifiedIds });
+      // Omitted fields neither contradict the last match nor replace its IDs.
+      else if (previous?.anchor?.platform !== proof.anchor.platform
+          || registryIdsConflict(previous.anchor, proof.anchor) || registryIdsConflict(previous.ids, proof.anchor)) {
+        this._mappedChecks.set(entity, { ...previous, status: 'pending' });
+      }
+    }
+    const check = this._mappedChecks.get(entity);
+    const requiresThermostat = !!check || this._identity?.platform === 'lyric';
+    const blocked = (check && check.status !== 'matched') || (requiresThermostat && !verified);
+    return { proof: conflict ? null : proof, mismatch, requiresThermostat, thermostatVerified: agreed && !blocked,
+      climateIdentity: blocked ? IDENTITY_REQUIRED : this._identity };
   }
   _mappedCapability(model = this.model()) {
     const { proof, requiresThermostat, thermostatVerified } = this._mappedEvidence();
@@ -549,7 +565,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
       // an unverified frontend row or an explicitly selected adapter.
       const current = this._hass.entities?.[entity];
       const valid = current?.entity_id === entity && typeof current.platform === 'string' && current.platform.trim();
-      if ((error === REGISTRY_TIMEOUT || Date.now() >= expiresAt) && !this._requiredIdentities.has(entity)) {
+      const expired = error === REGISTRY_TIMEOUT || Date.now() >= expiresAt;
+      const requirement = this._requiredIdentities.get(entity);
+      if (!expired && requirement?.timeoutOnly) delete requirement.timeoutOnly;
+      if (expired && !requirement) {
         this._invalidateIdentity(null, { provisional: true });
         // Only this undisputed timeout can leave an independent switch usable.
         // Replacing the candidate for a conflict or session change drops it.
@@ -569,7 +588,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
     } finally {
       clearTimeout(timer);
     }
-    this._updateContext(); this._scheduleRender();
+    this._updateContext();
+    this._recheckMappedConflict(this._mappedRegistry.proof.anchor);
+    this._scheduleRender();
   }
   _acceptIdentity(entry) {
     const rechecking = this._registryStatus === 'loading' && this._lyricTargetCheck;

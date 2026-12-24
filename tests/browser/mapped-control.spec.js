@@ -68,6 +68,12 @@ async function pendingThermostat(page, { adapter = 'standard', partial = false, 
     if (partial) fixture.hass.entities[id] = { entity_id: id };
     else delete fixture.hass.entities[id];
     const read = fixture.hass.callWS;
+    // Keep a simulated disagreement in place through the independent
+    // recheck. Otherwise the fixture immediately replies with the mapping.
+    window.repeatThermostatReply = overrides => {
+      Object.assign(fixture.registry[id], overrides);
+      window.climateRead.resolve();
+    };
     fixture.hass.callWS = message => {
       if (holdSwitch && message.entity_id === 'switch.fixture_aux') {
         return new Promise((_, reject) => { window.rejectSwitch = reject; });
@@ -111,6 +117,185 @@ for (const adapter of ['auto', 'standard']) {
   }
 }
 
+for (const platform of ['lyric', 'versatile_thermostat']) {
+  for (const refresh of ['pending', 'failed']) {
+    test(`initial ${platform} evidence survives a ${refresh} switch refresh before the first thermostat reply`, async ({ page }) => {
+      await pendingThermostat(page, { platform, partial: refresh === 'pending', holdSwitch: refresh === 'failed' });
+      await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.anchor?.platform)).toBe(platform);
+      await page.evaluate(refresh => {
+        fixture.hass.callWS = async () => {
+          if (refresh === 'failed') throw Error('Unavailable');
+          return new Promise(() => {});
+        };
+        window.refreshSwitch = () => {
+          for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+        };
+        window.refreshSwitch();
+        window.climateRead.resolve({ platform: 'honeywell' });
+      }, refresh);
+      await page.evaluate(() => {
+        const c = fixture.cards[0];
+        c._temperature(21.5);
+        c._request('set_hvac_mode', { hvac_mode: 'off' });
+      });
+      expect(await calls(page)).toEqual([]);
+      await expect(increase(page)).toBeDisabled();
+      await expect(button(page)).toBeDisabled();
+      await page.evaluate(() => {
+        fixture.hass.callWS = async ({ entity_id }) => ({ ...fixture.registry[entity_id] });
+        fixture.registry[fixture.config.entity].platform = 'honeywell';
+        window.refreshSwitch();
+      });
+      await expect(increase(page)).toBeEnabled();
+      expect(await calls(page)).toEqual([]);
+    });
+  }
+}
+
+for (const [platform, change, reply] of [
+  ['lyric', 'target support', 'same'], ['lyric', 'name', 'same'], ['versatile_thermostat', 'name', 'same'],
+  ['lyric', 'target support', 'other device'], ['lyric', 'name', 'other provider'],
+]) {
+  test(`a verified ${platform} survives a failed switch refresh only with the same thermostat (${change}, ${reply})`, async ({ page }) => {
+    await pendingThermostat(page, { platform, partial: true });
+    await page.evaluate(() => {
+      fixture.hass.states[fixture.config.entity].attributes.is_ready = true;
+      window.climateRead.resolve();
+    });
+    await expect(increase(page)).toBeEnabled();
+    await page.evaluate(change => {
+      window.climateRead = null;
+      if (change === 'name') fixture.configure({ ...fixture.config, name: 'Renamed', adapter: 'standard' });
+      else {
+        fixture.hass.states[fixture.config.entity].attributes.supported_features ^= 2;
+        fixture.refresh();
+      }
+      fixture.hass.callWS = async () => { throw Error('Unavailable'); };
+      for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+    }, change);
+    await expect(increase(page)).toBeDisabled();
+    await page.evaluate(reply => {
+      if (reply === 'other provider') window.climateRead.resolve({ platform: 'honeywell' });
+      else if (reply === 'other device') window.climateRead.resolve({ device_id: 'replacement' });
+      else window.climateRead.resolve();
+    }, reply);
+    await page.evaluate(() => fixture.refresh());
+    await expect(increase(page)).toBeEnabled({ enabled: reply === 'same' });
+    await expect(button(page)).toBeDisabled();
+    expect(await calls(page)).toEqual([]);
+    await page.evaluate(() => { fixture.cards[0]._temperature(21.5); });
+    expect(await calls(page)).toEqual(reply === 'same' ? [{ domain: 'climate', service: 'set_temperature',
+      payload: { entity_id: 'climate.fixture_thermostat', temperature: 21.5 } }] : []);
+  });
+}
+
+for (const platform of ['lyric', 'versatile_thermostat']) {
+  for (const change of ['identical', 'sparse', 'conflicting', 'device_id', 'id']) {
+    test(`an intervening ${platform} mapping cannot lose the last match during a switch outage (${change})`, async ({ page }) => {
+      await pendingThermostat(page, { platform, partial: true });
+      await page.evaluate(() => {
+        fixture.hass.states[fixture.config.entity].attributes.is_ready = true;
+        window.climateRead.resolve();
+      });
+      await expect(increase(page)).toBeEnabled();
+      await page.evaluate(change => {
+        window.climateRead = null;
+        fixture.configure({ ...fixture.config, adapter: 'standard', name: 'Edited' });
+        fixture.hass.callWS = async ({ entity_id }) => {
+          if (entity_id === 'switch.fixture_aux') throw Error('Unavailable');
+          const anchor = { ...fixture.registry[entity_id] };
+          if (change === 'sparse') delete anchor.id;
+          else if (change === 'conflicting') anchor.id = 'other';
+          else if (change !== 'identical') delete anchor[change];
+          return anchor;
+        };
+        window.refreshSwitch = () => {
+          for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+        };
+        window.refreshSwitch();
+      }, change);
+      await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('unavailable');
+      await page.evaluate(change => {
+        if (['identical', 'sparse', 'conflicting'].includes(change)) {
+          fixture.hass.callWS = async () => { throw Error('Unavailable'); };
+          window.refreshSwitch();
+          window.climateRead.resolve();
+        } else window.climateRead.resolve({ [change]: 'replacement' });
+      }, change);
+      await page.evaluate(() => { fixture.refresh(); fixture.cards[0]._temperature(21.5); });
+      await expect(button(page)).toBeDisabled();
+      const unchanged = change === 'identical' || change === 'sparse';
+      expect(await calls(page)).toEqual(unchanged ? [{ domain: 'climate', service: 'set_temperature',
+        payload: { entity_id: 'climate.fixture_thermostat', temperature: 21.5 } }] : []);
+      if (!unchanged) {
+        await expect(increase(page)).toBeDisabled();
+        await page.evaluate(change => {
+          if (change !== 'conflicting') fixture.registry[fixture.config.entity][change] = 'replacement';
+          fixture.hass.callWS = async ({ entity_id }) => ({ ...fixture.registry[entity_id] });
+          window.refreshSwitch();
+        }, change);
+        await expect(increase(page)).toBeEnabled();
+        expect(await calls(page)).toEqual([]);
+      }
+    });
+  }
+}
+
+for (const reply of ['lyric', 'versatile_thermostat', 'persistent conflict']) {
+  test(`an older Standard reply triggers one thermostat recheck for a current anchor with ${reply}`, async ({ page }) => {
+    const platform = reply === 'persistent conflict' ? 'lyric' : reply;
+    await pendingThermostat(page, { adapter: 'auto', partial: reply === 'lyric', platform });
+    await page.evaluate(() => {
+      fixture.hass.states[fixture.config.entity].attributes.is_ready = false;
+      window.rechecks = [];
+      fixture.hass.callWS = message => new Promise(resolve => {
+        window.rechecks.push({ entity: message.entity_id, resolve });
+      });
+      window.climateRead.resolve({ platform: 'honeywell' });
+    });
+    await page.evaluate(() => { for (let i = 0; i < 3; i++) fixture.refresh(); });
+    expect(await page.evaluate(() => window.rechecks.map(r => r.entity))).toEqual(['climate.fixture_thermostat']);
+    await expect(increase(page)).toBeDisabled();
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(reply => {
+      const entry = fixture.registry[fixture.config.entity];
+      window.rechecks[0].resolve(reply === 'persistent conflict' ? { ...entry, platform: 'honeywell' } : entry);
+    }, reply);
+    await page.evaluate(() => { for (let i = 0; i < 3; i++) fixture.refresh(); });
+    await expect(increase(page)).toBeEnabled({ enabled: reply === 'lyric' });
+    await expect(button(page)).toBeEnabled({ enabled: reply === 'lyric' });
+    expect(await page.evaluate(() => window.rechecks.length)).toBe(1);
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const retry of ['rejection', 'invalid reply']) {
+  test(`a timeout followed by a retry with ${retry} retires the Standard switch confirmation`, async ({ page }) => {
+    await page.clock.install();
+    await pendingThermostat(page, { platform: 'honeywell', partial: retry === 'invalid reply' });
+    await page.clock.fastForward(10100);
+    await button(page).click();
+    await expect(submit(page)).toBeEnabled();
+    await page.clock.fastForward(1100);
+    await page.evaluate(retry => {
+      window.climateRead = null;
+      fixture.refresh();
+      if (retry === 'rejection') window.climateRead.reject(Error('Unavailable'));
+      else window.climateRead.resolve({ entity_id: 'climate.other' });
+    }, retry);
+    await expect(submit(page)).toBeDisabled();
+    await expect(button(page)).toBeDisabled();
+    await expect(increase(page)).toBeDisabled();
+    await page.clock.fastForward(2100);
+    await page.evaluate(() => fixture.refresh());
+    await expect(increase(page)).toBeEnabled();
+    await expect(button(page)).toBeEnabled();
+    await expect(submit(page)).toBeDisabled();
+    await page.evaluate(() => fixture.cards[0]._submitMapped());
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
 for (const outcome of ['rejection', 'timeout', 'provider conflict', 'device conflict', 'VT']) {
   test(`initial Lyric verification holds the switch after ${outcome}`, async ({ page }) => {
     await page.clock.install();
@@ -118,8 +303,8 @@ for (const outcome of ['rejection', 'timeout', 'provider conflict', 'device conf
     if (outcome === 'timeout') await page.clock.fastForward(10100);
     await page.evaluate(outcome => {
       if (outcome === 'rejection') window.climateRead.reject(Error('Unavailable'));
-      else if (outcome === 'provider conflict') window.climateRead.resolve({ platform: 'generic_thermostat' });
-      else if (outcome === 'device conflict') window.climateRead.resolve({ device_id: 'replacement' });
+      else if (outcome === 'provider conflict') window.repeatThermostatReply({ platform: 'generic_thermostat' });
+      else if (outcome === 'device conflict') window.repeatThermostatReply({ device_id: 'replacement' });
       else if (outcome === 'VT') window.climateRead.resolve({ platform: 'versatile_thermostat' });
       else window.climateRead.resolve();
     }, outcome);
@@ -185,7 +370,7 @@ for (const partial of [false, true]) {
 for (const [platform, thermostat] of [['lyric', 'honeywell'], ['honeywell', 'lyric'], ['lyric', 'lyric']]) {
   test(`a switch-only refresh preserves the ${platform} mapping decision for a verified ${thermostat} thermostat`, async ({ page }) => {
     await pendingThermostat(page, { platform, partial: true });
-    await page.evaluate(platform => window.climateRead.resolve({ platform }), thermostat);
+    await page.evaluate(platform => window.repeatThermostatReply({ platform }), thermostat);
     const matches = platform === thermostat;
     await expect(increase(page)).toBeEnabled({ enabled: matches });
     await page.evaluate(() => {
@@ -326,7 +511,7 @@ for (const reply of ['generic_thermostat', 'lyric', 'versatile_thermostat', 'rej
       c._openDialog('mapped');
       c._submitMapped();
       if (reply === 'rejected') window.climateRead.reject(Error('Unavailable'));
-      else window.climateRead.resolve({ platform: reply });
+      else window.repeatThermostatReply({ platform: reply });
     }, reply);
     if (reply === 'generic_thermostat') await expect(button(page)).toBeEnabled();
     else await expect(button(page)).toBeDisabled();
