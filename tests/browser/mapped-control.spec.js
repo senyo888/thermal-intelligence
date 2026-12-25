@@ -421,6 +421,65 @@ for (const field of ['device_id', 'config_entry_id']) {
   }
 }
 
+for (const platform of ['honeywell', 'lyric', 'versatile_thermostat']) {
+  for (const field of ['device_id', 'config_entry_id']) {
+    for (const outage of ['pending', 'rejected']) {
+      test(`${platform} confirms removal of a disputed ${field} with a ${outage} switch`, async ({ page }) => {
+        await pendingThermostat(page, { platform, partial: true });
+        await page.evaluate(field => {
+          const id = fixture.config.entity;
+          fixture.hass.states[id].attributes.is_ready = true;
+          fixture.registry[id][field] = 'original-link';
+          window.refreshSwitch = () => {
+            for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+          };
+          window.refreshSwitch();
+          window.climateRead.resolve();
+        }, field);
+        await expect(increase(page)).toBeEnabled();
+        await expect.poll(() => page.evaluate(field => fixture.cards[0]._identity.verifiedIds[field], field)).toBe('original-link');
+        await page.evaluate(({ field, outage }) => {
+          const id = fixture.config.entity;
+          const read = fixture.hass.callWS;
+          window.unlinkReads = [];
+          window.restorePair = () => { fixture.hass.callWS = read; window.refreshSwitch(); };
+          fixture.hass.callWS = async message => {
+            if (message.entity_id === 'switch.fixture_aux') {
+              if (outage === 'rejected') throw Error('Switch unavailable');
+              return new Promise(() => {});
+            }
+            const row = await read(message);
+            if (message.entity_id === id) window.unlinkReads.push([row.id, row[field]]);
+            return row;
+          };
+          fixture.registry[id][field] = null;
+          window.refreshSwitch();
+        }, { field, outage });
+        // Both thermostat reads explicitly report the unlink with the same registry ID.
+        await expect.poll(() => page.evaluate(() => window.unlinkReads)).toEqual([
+          ['example-anchor', null], ['example-anchor', null],
+        ]);
+        await expect(button(page)).toBeDisabled();
+        const independent = platform === 'honeywell';
+        await expect(increase(page)).toBeEnabled({ enabled: independent });
+        expect(await calls(page)).toEqual([]);
+        if (!independent) {
+          await page.evaluate(() => fixture.cards[0]._temperature(21.5));
+          expect(await calls(page)).toEqual([]);
+        }
+        await page.evaluate(() => window.restorePair());
+        await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('verified');
+        await expect(increase(page)).toBeEnabled();
+        await expect(button(page)).toBeEnabled({ enabled: platform !== 'versatile_thermostat' });
+        expect(await calls(page)).toEqual([]);
+        await increase(page).click();
+        expect(await calls(page)).toEqual([{ domain: 'climate', service: 'set_temperature',
+          payload: { entity_id: 'climate.fixture_thermostat', temperature: 21.5 } }]);
+      });
+    }
+  }
+}
+
 for (const adapter of ['auto', 'standard']) {
   for (const partial of [false, true]) {
     test(`initial Lyric verification holds the switch with ${adapter} and a ${partial ? 'partial' : 'missing'} row`, async ({ page }) => {

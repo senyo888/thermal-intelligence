@@ -33,7 +33,9 @@ Only one item is supported. `version`, `enabled`, `kind` and `entity` must have 
 
 In the development build, a switch paired with a Honeywell Lyric thermostat can show **On** or **Off** while Home Assistant is still verifying the thermostat. The button stays disabled until the switch and thermostat checks agree in the current session. Once enabled, it still requires a new confirmation. A later check of the thermostat’s temperature settings can pause new actions while the card continues to show feedback for a switch request already sent.
 
-If the switch lookup stalls or fails, TI can still verify the thermostat independently. Supported thermostat adjustments can resume when the thermostat checks agree. Using the switch still requires verification of the thermostat and switch together.
+If the switch lookup stalls or fails, supported thermostat adjustments can resume when both current thermostat checks confirm the provider and previously known identifiers. Using the switch still requires verification of the pair.
+
+If both checks explicitly confirm that a disputed device or configuration link was removed, they must agree on the thermostat’s registry entry ID. That can restore adjustments for an ordinary Standard thermostat. Lyric and VT stay paused until Home Assistant verifies the pair, even if you selected Standard. A saved mapping can supply identity evidence for VT, but TI never offers the optional switch control for VT. See [thermostat recovery](provider-contracts.md#mapped-thermostat-recovery).
 
 With **Standard** selected, Home Assistant can verify a switch and its non-Lyric thermostat together before a separate thermostat check finishes. If that check simply times out, you can still confirm the switch action while the pair remains verified and available. Thermostat adjustments stay paused. If Home Assistant rejects a retry or returns an invalid entry, wait for verification and open a new confirmation. This exception excludes VT, conflicting identities and thermostats awaiting Lyric verification.
 

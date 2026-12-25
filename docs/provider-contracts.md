@@ -74,6 +74,8 @@ Even when the entity ID and Lyric platform stay the same, conflicting device, re
 
 For this confirmation, Home Assistant can omit an absent device ID or report it as `null`. A device ID appearing for the first time without prior registry evidence ends tracking and requires a fresh check, even if the cached row had no device field. A Lyric reply must confirm any real device ID visible during that check. A real device ID that changes or disappears from the verified response still ends tracking. The card continues to check the original registry fields for conflicting identifiers before enabling controls.
 
+<a id="mapped-thermostat-recovery"></a>
+
 The mapped switch and the thermostat run separate registry checks. If the mapping identifies Lyric or VT first, TI requires current thermostat verification before sending climate commands, even with Standard selected. This applies even if the switch lookup stalls or fails. If the two checks disagree about a standard thermostat, TI makes one independent recheck for that mapping result, whichever reply arrived first. Rendering the card does not repeat the check.
 
 If the thermostat and mapping checks disagree on a registry identifier, both checks must supply and agree on the disputed fields. This applies to Standard, Lyric and VT thermostats. Omitted or blank identifiers cannot settle a dispute.
@@ -85,6 +87,8 @@ If a refresh interrupts the first check or a disputed recheck, the card remember
 If the switch lookup stalls or fails, thermostat adjustments can resume when both current thermostat reads agree on the provider and confirm the previously known identifiers. A cached row alone cannot settle a dispute. Neither can two replies that omit a previously known identifier. VT readiness and lock checks still apply. The switch stays disabled until Home Assistant verifies the pair.
 
 A saved switch mapping can also reveal that VT has a new registry ID under the same climate entity. TI checks the thermostat independently once for that mapping result. After a reconnect or card edit, the dashboard may omit identifiers from the previous match. TI requests fresh evidence if those omissions leave the thermostat unverified. Matching VT evidence can restore thermostat controls without a card edit. The optional switch stays unsupported for VT.
+
+<a id="vt-registry-correction"></a>
 
 There is one exception to the three-failure limit. If the last VT read conflicts with the dashboard’s registry identifiers, TI can make one final read when the dashboard corrects those fields and a new mapping lookup confirms the same VT replacement. If a mapping refresh supersedes that read, TI discards its result and waits for the latest mapping. Only a matching mapping can start a new independent check. VT readiness and lock checks still apply. A failed check against the current mapping requires a new session.
 
@@ -228,7 +232,11 @@ Only literal `is_lock_configured: false` retires a retained locked flag from the
 
 ## Optional switch eligibility
 
-The optional row requires an enrolled schema-2 mapping, an available/ready registered standard climate anchor and an exact registered switch. Current-session registry lookup plus subscription is required for this control; remembered VT identity never falls back to standard. Known group/template platforms are excluded. Missing proof or switch state disables only this row. Climate Off and temperature-specific `canSet` do not prohibit an otherwise eligible switch. Provider-reported On/Off may be optimistic and does not prove physical association, heat, or authorization. See [Optional switch control](optional-switch-control.md) for Honeywell mode effects and the narrower compatibility boundary.
+The optional row requires an enrolled schema-2 mapping, an available registered thermostat and the exact registered switch. TI checks both identities and subscribes to registry updates in the current session. VT, group switches and template switches are excluded. A remembered VT cannot fall back to Standard.
+
+An unknown switch state disables the switch. Missing or conflicting thermostat evidence can also pause climate controls. TI normally requires a ready thermostat. With **Standard** explicitly selected, an independently verified pair can still permit a fresh switch confirmation after an undisputed thermostat lookup timeout. The thermostat must remain available. This exception excludes Lyric, VT and Auto selection. It grants no permission to adjust the thermostat.
+
+Climate Off and a disabled temperature adjustment alone do not prevent an otherwise eligible switch action. A reported switch state may be optimistic and cannot confirm physical association, heat delivery or authorisation. See [Optional switch control](optional-switch-control.md) for Honeywell mode effects and [thermostat recovery](#mapped-thermostat-recovery) for disputed links.
 
 ## Additional VT observations and native controls
 
