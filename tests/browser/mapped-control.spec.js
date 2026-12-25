@@ -520,6 +520,46 @@ for (const [platform, change, reply] of [
 }
 
 for (const platform of ['lyric', 'versatile_thermostat']) {
+  test(`two incomplete ${platform} replies cannot clear a disputed thermostat ID`, async ({ page }) => {
+    await pendingThermostat(page, { platform, partial: true });
+    await page.evaluate(() => {
+      fixture.hass.states[fixture.config.entity].attributes.is_ready = true;
+      window.climateRead.resolve();
+    });
+    await expect(increase(page)).toBeEnabled();
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.registry[id].id = 'replacement';
+      window.reads = 0;
+      fixture.hass.callWS = async ({ entity_id }) => {
+        if (entity_id === id && ++window.reads === 2) await new Promise(resolve => { window.finish = resolve; });
+        return { ...fixture.registry[entity_id] };
+      };
+      window.reloadPair = () => {
+        for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+      };
+      window.reloadPair();
+    });
+    await expect(increase(page)).toBeDisabled();
+    await page.evaluate(() => {
+      delete fixture.registry[fixture.config.entity].id;
+      window.reloadPair();
+    });
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('verified');
+    await page.evaluate(() => window.finish());
+    await page.evaluate(() => fixture.cards[0]._temperature(21.5));
+    expect(await calls(page)).toEqual([]);
+    await expect(increase(page)).toBeDisabled();
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(() => {
+      fixture.registry[fixture.config.entity].id = 'replacement';
+      window.reloadPair();
+    });
+    await expect(increase(page)).toBeEnabled();
+    await expect(button(page)).toBeEnabled({ enabled: platform === 'lyric' });
+    expect(await calls(page)).toEqual([]);
+  });
+
   for (const change of ['identical', 'sparse', 'conflicting', 'device_id', 'id', 'both missing ID']) {
     test(`an intervening ${platform} mapping cannot lose the last match during a switch outage (${change})`, async ({ page }) => {
       await pendingThermostat(page, { platform, partial: true });
@@ -839,6 +879,113 @@ async function pendingRangeListener(page, on = false) {
   });
   await page.clock.fastForward(4000);
   await page.evaluate(() => document.querySelector('#cards').append(fixture.cards[0]));
+}
+
+test('accepting a Standard registry reply retires a temporary display row', async ({ page }) => {
+  await pendingThermostat(page, { platform: 'honeywell' });
+  await page.evaluate(() => {
+    const id = fixture.config.entity;
+    fixture.hass.entities[id] = { ...fixture.registry[id] };
+    fixture.refresh();
+    delete fixture.hass.entities[id];
+    fixture.refresh();
+    window.climateRead.resolve();
+  });
+  await expect.poll(() => page.evaluate(() => fixture.cards[0]._registryStatus)).toBe('verified');
+  expect(await page.evaluate(() => fixture.cards[0]._lookupRow)).toBeNull();
+  await expect(button(page)).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const outcome of ['unchanged', 'matching refresh', 'different ID', 'different platform', 'removed', 'rejected']) {
+  test(`verified Standard pair before range listener activation (${outcome})`, async ({ page }) => {
+    await pendingRangeListener(page, outcome === 'matching refresh');
+    await page.evaluate(() => window.pendingReads[1].resolve({ ...fixture.registry[fixture.config.entity] }));
+    await expect.poll(() => page.evaluate(() => {
+      const c = fixture.cards[0];
+      return [c._registryStatus, c._mappedRegistry.proof.status];
+    })).toEqual(['verified', 'verified']);
+    await page.evaluate(() => window.activate());
+    await expect(button(page)).toBeDisabled();
+    await page.evaluate(outcome => {
+      const id = fixture.config.entity;
+      if (outcome === 'removed') window.notifyRange({ data: { action: 'remove', entity_id: id } });
+      else if (outcome === 'rejected') window.pendingReads[3].reject(Error('Unavailable'));
+      else if (outcome !== 'unchanged') {
+        for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+        const anchor = { ...fixture.registry[id] };
+        if (outcome === 'different ID') anchor.id = 'replacement';
+        if (outcome === 'different platform') anchor.platform = 'generic_thermostat';
+        window.pendingReads[4].resolve(anchor);
+      }
+    }, outcome);
+    await page.clock.fastForward(10001);
+    const eligible = outcome === 'unchanged' || outcome === 'matching refresh';
+    await expect(button(page)).toBeEnabled({ enabled: eligible });
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    await expect(card(page).locator('[data-adjust]:enabled')).toHaveCount(0);
+    expect(await calls(page)).toEqual([]);
+    if (!eligible) return;
+
+    await button(page).click();
+    await expect(submit(page)).toBeEnabled();
+    if (outcome === 'unchanged') {
+      await page.evaluate(() => window.notifyRange({ data: { action: 'remove', entity_id: fixture.config.entity } }));
+      await expect(submit(page)).toBeDisabled();
+      await page.evaluate(() => fixture.cards[0]._submitMapped());
+      expect(await calls(page)).toEqual([]);
+    } else {
+      await submit(page).click();
+      expect(await calls(page)).toEqual([{ domain: 'switch', service: 'turn_off', payload: { entity_id: 'switch.fixture_aux' } }]);
+    }
+  });
+}
+
+for (const timing of ['before activation', 'during recheck', 'after timeout']) {
+  test(`a richer mapped identity survives a switch refresh ${timing} and a sparse retry`, async ({ page }) => {
+    await pendingRangeListener(page);
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      // Only the mapping supplies the original registry ID.
+      window.pendingReads[1].resolve({ entity_id: id, platform: fixture.registry[id].platform });
+      window.refreshSwitch = () => {
+        for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+      };
+    });
+    await expect.poll(() => page.evaluate(() => fixture.cards[0]._registryStatus)).toBe('verified');
+    if (timing === 'before activation') await page.evaluate(() => window.refreshSwitch());
+    await page.evaluate(() => window.activate());
+    if (timing === 'after timeout') {
+      await page.clock.fastForward(10001);
+      await button(page).click();
+      await expect(submit(page)).toBeEnabled();
+    }
+    if (timing !== 'before activation') await page.evaluate(() => window.refreshSwitch());
+    await page.evaluate(index => {
+      const anchor = fixture.registry[fixture.config.entity];
+      anchor.id = 'replacement';
+      window.pendingReads[index].resolve({ ...anchor });
+    }, timing === 'before activation' ? 3 : 4);
+    if (timing !== 'after timeout') await page.clock.fastForward(10001);
+    await expect(button(page)).toBeDisabled();
+    await page.clock.fastForward(1100);
+    await page.evaluate(() => {
+      fixture.refresh();
+      const id = fixture.config.entity;
+      window.reply.resolve({ entity_id: id, platform: fixture.registry[id].platform });
+    });
+    await expect.poll(() => page.evaluate(() => window.reads)).toBe(6);
+    await expect(button(page)).toBeDisabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    await page.evaluate(() => window.reply.resolve({ ...fixture.registry[fixture.config.entity] }));
+    await expect(button(page)).toBeEnabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(true);
+    if (timing === 'after timeout') {
+      await expect(submit(page)).toBeDisabled();
+      await page.evaluate(() => fixture.cards[0]._submitMapped());
+    }
+    expect(await calls(page)).toEqual([]);
+  });
 }
 
 for (const outcome of ['silent', 'matching', 'conflicting', 'rejection', 'registry removal', 'invalid retry']) {

@@ -250,6 +250,11 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const exact = matches && sameLyricIds(proof.anchor, this._identity.verifiedIds);
     const visible = this._hass?.entities?.[entity];
     const direct = verified ? this._identity.verifiedIds : null;
+    // A switch refresh can remove the anchor before the range listener
+    // starts. Retain its extra identifiers only to veto a replacement.
+    if (pairAgreed && this._identity.rangeKey && this._identity.registryRead && !this._rangeWatch?.stop) {
+      this._identity.activationIds = { ...registryIds(proof.anchor), ...this._identity.activationIds, ...direct };
+    }
     // A verified switch can accompany a sparse thermostat reply. Only a
     // pair with matching thermostat identifiers can retire earlier fields.
     const fields = this._mappedRegistry.ids
@@ -268,10 +273,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // identifiers can veto a replacement, never verify the current read.
     const replaced = verified && previous?.anchor
       && (previous.anchor.platform !== this._identity.platform || !sameLyricIds(previous.ids, this._identity.verifiedIds));
-    // A Standard replacement must prove the fields that actually changed.
-    // Two sparse rows omitting the disputed ID cannot settle that conflict.
+    // Every provider must prove the fields that actually changed. Two
+    // sparse rows omitting the disputed ID cannot settle that conflict.
     const disputed = new Set(previous?.disputed);
-    if (ordinaryConflict) for (const key of conflictingFields(direct, proof.anchor)) disputed.add(key);
+    if (mismatch) for (const key of conflictingFields(direct, proof.anchor)) disputed.add(key);
     const missingProof = disputed.size > 0 && (!matches || !this._identity.registryRead
       || [...disputed].some(key => !confirmsField(key, proof.anchor, direct)));
     const unconfirmed = missingProof || (replaced && !(thermostatAgreed && exact));
@@ -431,14 +436,19 @@ export class ThermalIntelligenceCard extends HTMLElement {
     } else {
       // Activation is not a registry change. Preserve only the independent
       // switch exception from an undisputed timeout on this same row.
+      const verified = this._registryStatus === 'verified' && this._identity.registryRead ? this._identity : null;
       const sameRow = activated && partial
-        && this._lookupPartialKey === partialRegistryKey(this._hass, entity);
+        && (verified ? verified.rangeKey : this._lookupPartialKey) === partialRegistryKey(this._hass, entity);
       if (!sameRow || !expected?.timeoutOnly) {
         this._invalidateIdentity(expected?.platform ?? null, expected);
-        // Listener setup alone supersedes an initial read without disputing
-        // the pair. Only a later timeout can grant the switch exception.
-        if (sameRow && loading && !expected && !this._lookupRow && this._registryAttempts === 0) {
-          this._requiredIdentities.get(entity).activationOnly = true;
+        // The initial read can finish on either side of listener activation.
+        // Its IDs can veto a changed mapping, never authorize a climate edit.
+        if (sameRow && (loading || verified) && !expected && !this._lookupRow && this._registryAttempts === 0) {
+          const candidate = this._requiredIdentities.get(entity);
+          candidate.activationOnly = true;
+          if (verified) this._checkSwitchRead(candidate, {
+            entity_id: entity, platform: verified.platform, ...(verified.activationIds ?? verified.verifiedIds),
+          });
         }
       }
       if (loading && partial) this._readAgain = true;
@@ -455,14 +465,23 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // as a veto if the mapped thermostat is still being looked up.
     const platform = registryPlatform(entry, this.config.entity);
     const anchor = this._mappedRegistry.proof.anchor;
+    const ids = registryIds(entry);
+    const changed = platform && anchor ? conflictingFields(ids, anchor) : [];
+    if (changed.length) {
+      // A sparse retry cannot settle a conflict by omitting the changed ID.
+      const previous = this._mappedChecks.get(this.config.entity);
+      const disputed = new Set(previous?.disputed);
+      for (const key of changed) disputed.add(key);
+      this._mappedChecks.set(this.config.entity, { ...previous, disputed, status: 'disputed' });
+    }
     if (!platform || platform === 'lyric' || platform === 'versatile_thermostat'
         || registryIdsConflict(this._lookupIds, entry)
-        || (anchor && (platform !== anchor.platform || registryIdsConflict(entry, anchor)))) {
+        || (anchor && (platform !== anchor.platform || changed.length))) {
       delete candidate.activationOnly;
       delete candidate.timeoutOnly;
       delete candidate.switchRead;
     } else {
-      candidate.switchRead = { entity_id: entry.entity_id, platform, ...registryIds(entry) };
+      candidate.switchRead = { entity_id: entry.entity_id, platform, ...registryIds(anchor), ...ids };
     }
   }
   _queueIdentityChange(partial, cached, reply) {
@@ -767,6 +786,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     else this._requiredIdentities.delete(entry.entity_id);
     this._identity = { entity_id: entry.entity_id, platform: entry.platform, device_id:entry.device_id, registryRead };
     this._identity.verifiedIds = registryIds(entry);
+    this._lookupRow = null;
     const visible = this._hass.entities?.[entry.entity_id];
     this._identity.visibleIds = visible ? registryIds(visible) : null;
     if (entry.platform === 'lyric') {
