@@ -66,20 +66,28 @@ class SiteLinkTests(unittest.TestCase):
                 unpublished = (releases + "tag/v" + version, releases + "download/v" + version + "/")
                 self.assertFalse([url for url in links.urls if url.startswith(unpublished)])
 
-    def test_pinned_guides_cannot_link_back_to_an_older_release_draft(self):
-        # The guide revision precedes the note pinning it. A relative link
-        # there would reopen the previous draft and its superseded checksum.
+    def test_release_notes_resolve_in_the_reviewed_revision(self):
         version = json.loads(public_file("package.json").read_text())["version"].split("-")[0]
         note = f"v{version}.md"
-        canonical = "https://github.com/senyo888/thermal-intelligence/blob/main/docs/" + note
         for source in ("README.md", "ARCHITECTURE.md", "CHANGELOG.md", "docs/compatibility.md",
                        "docs/card-configuration.md", "docs/marketplace.md", "docs/migration.md"):
             with self.subTest(guide=source):
                 links = Links()
                 links.feed(mistune.html(public_file(source).read_text()))
-                for url in links.urls:
-                    if url.partition("#")[0].endswith(note):
-                        self.assertEqual(url.partition("#")[0], canonical)
+                targets = {url.partition("#")[0] for url in links.urls if url.partition("#")[0].endswith(note)}
+                if targets or source == "README.md":
+                    expected = note if source.startswith("docs/") else "docs/" + note
+                    self.assertEqual(targets, {expected})
+                    self.assertTrue(public_file(str(Path(source).parent / expected)).is_file())
+
+    def test_inventory_files_do_not_require_a_future_tag(self):
+        links = Links()
+        links.feed(mistune.html(public_file("docs/dependencies.md").read_text()))
+        for path in ("package-lock.json", "tests/fixtures/icons.js", "scripts/build-fixture-icons.mjs",
+                     "tests/fixtures/ICONS-LICENSE.txt", "tests/fixtures/APACHE-2.0.txt"):
+            with self.subTest(target=path):
+                self.assertIn("../" + path, links.urls)
+                self.assertTrue(public_file(path).is_file())
 
     def test_queries_preserve_destination_checks(self):
         self.check_link("../styles.css?v=1")

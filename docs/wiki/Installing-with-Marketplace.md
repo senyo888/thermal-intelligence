@@ -2,7 +2,7 @@
 
 Before installing or updating, [back up Home Assistant and check ownership of the installation folder and its dashboard resources](https://github.com/senyo888/thermal-intelligence/blob/main/docs/marketplace.md#before-installation). Stop if another installation or unrelated files share `www/community/thermal-intelligence/`. If you previously added the module manually, keep its URL and saved card configuration, and close affected dashboard tabs.
 
-Choose the version shown on the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). If v1.0.3 is missing from the release page or the installer, keep your current card or use the published version for a new installation.
+Check the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). For a new installation, wait until Marketplace offers that version before downloading. If you already use the card, keep your current installation until the versions match.
 
 If Marketplace already manages TI, update its existing entry. Keep the generated resource URL and reopen your saved dashboard in a fresh tab. Check your thermostat and saved settings after the update.
 

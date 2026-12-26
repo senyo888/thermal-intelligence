@@ -2,9 +2,9 @@
 
 ## 1.0.3 package
 
-[v1.0.3 release notes](https://github.com/senyo888/thermal-intelligence/blob/main/docs/v1.0.3.md) · [Update and rollback](migration.md#updating-to-v103) · [Latest published files](https://github.com/senyo888/thermal-intelligence/releases/latest)
+[v1.0.3 release notes](v1.0.3.md) · [Update and rollback](migration.md#updating-to-v103) · [Latest published files](https://github.com/senyo888/thermal-intelligence/releases/latest)
 
-The tested v1.0.3 standalone module is 312,864 bytes with SHA-256 `e361b331bb73f336c187cdec52591b83c56dee861f4b6ac628c42dc8a3ce573b`. The [GPL licence](../LICENSE) is 34,674 bytes with SHA-256 `fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0`. Compare both files with the manifest for the version you installed. If v1.0.3 is unavailable, use the [v1.0.2 checksums](#102-package) for v1.0.2. Each manifest records the source revision used to build those files. Isolated checks on 26 December 2026 covered the card and its providers. Provider migration and plugin checks also ran independently of the card.
+The tested v1.0.3 standalone module is 313,530 bytes with SHA-256 `5ab49c0f2511e7ae48e56484baf08b92f97d03802153d160e71dd0483295b893`. The [GPL licence](../LICENSE) is 34,674 bytes with SHA-256 `fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0`. Compare both files with the manifest for the version you installed. If v1.0.3 is unavailable, use the [v1.0.2 checksums](#102-package) for v1.0.2. Each manifest records the source revision used to build those files. Isolated checks on 26 December 2026 covered the card and its providers. Provider migration and plugin checks also ran independently of the card.
 
 | Configuration | Observation |
 | --- | --- |

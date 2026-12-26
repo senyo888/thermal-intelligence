@@ -2,7 +2,7 @@
 
 Before downloading the card, back up Home Assistant and check who owns the installation folder and its resources. If switching from a manual installation, keep the previous module, URL and saved configuration, then close affected dashboard tabs. [HACS installation and resource checks](https://github.com/senyo888/thermal-intelligence/blob/main/docs/hacs.md)
 
-Choose the version shown on the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). If v1.0.3 is missing from the release page or the installer, keep your current card or use the published version for a new installation.
+Check the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). For a new installation, wait until HACS offers that version before downloading. If you already use the card, keep your current installation until the versions match.
 
 Search HACS for **Thermal Intelligence**, open the **Dashboard** card by **senyo888** and download the published version. If HACS already manages your card, update its existing entry.
 

@@ -2,7 +2,7 @@
 
 v1.0.3 includes [read-only status panels and VT 12 Follow observations](docs/status-panels.md). Status mappings never grant command authority, calculate protection policy or create backend dependencies. Follow plugin identity is subscribed, session-scoped registry evidence; state is read separately from the current switch entity.
 
-The [Thermal Intelligence v1.0.3 frontend](https://github.com/senyo888/thermal-intelligence/blob/main/docs/v1.0.3.md) is a standalone Home Assistant dashboard card. It presents Home Assistant and provider state and sends commands only after explicit user interaction. A future TI backend is a separate component. [Distribution](docs/distribution.md) describes branch roles and versioned packages.
+The [Thermal Intelligence v1.0.3 frontend](docs/v1.0.3.md) is a standalone Home Assistant dashboard card. It presents Home Assistant and provider state and sends commands only after explicit user interaction. A future TI backend is a separate component. [Distribution](docs/distribution.md) describes branch roles and versioned packages.
 
 ## Ownership and layers
 

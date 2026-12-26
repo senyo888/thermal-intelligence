@@ -2,7 +2,7 @@
 
 On older Home Assistant systems that already use HACS, install Thermal Intelligence as a **Dashboard** card. On Home Assistant 2026.11 and later, use [Marketplace](marketplace.md).
 
-Choose the version shown on the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). If v1.0.3 is missing from the release page or the installer, keep your current card or use the published version for a new installation.
+Check the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). For a new installation, wait until HACS offers that version before downloading. If you already use the card, keep your current installation until the versions match.
 
 ## Install the dashboard card
 

@@ -2,7 +2,7 @@
 
 ## 1.0.3
 
-[VT 13 and Honeywell Lyric](https://github.com/senyo888/thermal-intelligence/blob/main/docs/v1.0.3.md) · [Update and rollback](docs/migration.md#updating-to-v103)
+[VT 13 and Honeywell Lyric](docs/v1.0.3.md) · [Update and rollback](docs/migration.md#updating-to-v103)
 
 - Open the correct Auto Start/Stop switch for VT 13 while retaining support for the built-in VT switch.
 - Show both Honeywell Lyric changeover targets in Heat and Cool. Adjust a pair in Heat & cool.

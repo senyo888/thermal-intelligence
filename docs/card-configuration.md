@@ -2,7 +2,7 @@
 
 Since v1.0.2, the card supports [status panels and Versatile Thermostat v12 Follow observations](status-panels.md).
 
-This reference covers the [v1.0.3 Thermostat card](https://github.com/senyo888/thermal-intelligence/blob/main/docs/v1.0.3.md). For a guided first room, follow the [settings walkthrough](wiki/Configuration.md). If your picker shows **· RC** or **· Beta**, check the installed version before choosing an [earlier version’s guide](migration.md).
+This reference covers the [v1.0.3 Thermostat card](v1.0.3.md). For a guided first room, follow the [settings walkthrough](wiki/Configuration.md). If your picker shows **· RC** or **· Beta**, check the installed version before choosing an [earlier version’s guide](migration.md).
 
 ## What you need
 

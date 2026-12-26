@@ -2,7 +2,7 @@
 
 Thermal Intelligence is a **Dashboard** card. On Home Assistant 2026.11 or later, open **Settings → Marketplace** and search for **Thermal Intelligence** by **senyo888**. On an older system with HACS, use the [HACS guide](hacs.md).
 
-Choose the version shown on the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). If v1.0.3 is missing from the release page or the installer, keep your current card or use the published version for a new installation.
+Check the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). For a new installation, wait until Marketplace offers that version before downloading. If you already use the card, keep your current installation until the versions match.
 
 Already have a Marketplace-managed card? Update its existing entry, then reopen your saved dashboard in a fresh tab. If you added the standalone JavaScript module manually, complete the resource transition below before opening the dashboard. [Update and rollback](migration.md)
 
