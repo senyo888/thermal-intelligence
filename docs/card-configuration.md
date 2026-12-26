@@ -188,7 +188,7 @@ Where cached evidence is eligible, matching frontend registry metadata can resto
 
 When a standard thermostat offers only a temperature range and the dashboard omits the integration name, TI listens for registry changes and checks the thermostat again. **Retry verification** appears only if Home Assistant has already verified that thermostat and three attempts to start the listener or three subsequent registry checks have failed.
 
-If the integration name disappears after a successful check, the card can still offer **Retry verification** for the same thermostat. Choose it to try the failed step once. If the listener is already active, the card requests only a fresh identity check. Controls stay paused until verification succeeds. If the first identity check never succeeded or the button is missing, reconnect the dashboard once Home Assistant is available.
+If the integration name disappears after a successful check, **Retry verification** can still appear for the same thermostat. The button stays available when the same name returns. The name alone cannot confirm the thermostat. Choose it to try the failed step once. If the listener is already active, the card requests only a fresh identity check. Controls stay paused until verification succeeds. If the first identity check never succeeded or the button is missing, reconnect the dashboard once Home Assistant is available.
 
 VT requires literal boolean `is_ready: true`. Unknown readiness, initialization in progress, applicable user locking, an unavailable climate entity or a disconnected session disables dependent controls. The model does not relax these restrictions to make a control appear usable.
 

@@ -4,12 +4,12 @@
 
 [v1.0.3 release notes](v1.0.3.md) · [Update and rollback](migration.md#updating-to-v103) · [Latest published files](https://github.com/senyo888/thermal-intelligence/releases/latest)
 
-The tested v1.0.3 standalone module is 317,568 bytes with SHA-256 `8a6e41f0567ac96154ce9aa99cc4e00c9ea374c8e01a83f3f95f5b30ede32be3`. The [GPL licence](../LICENSE) is 34,674 bytes with SHA-256 `fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0`. Compare both files with the manifest for the version you installed. If v1.0.3 is unavailable, use the [v1.0.2 checksums](#102-package) for v1.0.2. Each manifest records the source revision used to build those files. Isolated checks on 26 December 2026 covered the card and its providers. Provider migration and plugin checks also ran independently of the card.
+The tested v1.0.3 standalone module is 318,482 bytes with SHA-256 `b8b9c85e7c32a99b35a9fee67ff09ca491f9515226de667e6105dd1b22275568`. The [GPL licence](../LICENSE) is 34,674 bytes with SHA-256 `fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0`. Compare both files with the manifest for the version you installed. If v1.0.3 is unavailable, use the [v1.0.2 checksums](#102-package) for v1.0.2. Each manifest records the source revision used to build those files. Isolated checks on 26 December 2026 covered the card and its providers. Provider migration and plugin checks also ran independently of the card.
 
 | Configuration | Observation |
 | --- | --- |
 | Home Assistant Core 2026.12.3, standard thermostat without VT | The generic thermostat accepted a 21.5°C target. Saved card settings and the earlier standalone alias loaded in both browsers. |
-| Standard range thermostat, simulated registry | After a successful initial check, **Retry verification** recovered from three failed subscriptions or three failed identity checks. With an active listener, the card made one new registry read. No retry sent a thermostat command. |
+| Standard range thermostat, simulated registry | After a successful initial check, **Retry verification** recovered from three failed subscriptions or three failed identity checks. The retry remained available when the same integration name returned. With an active listener, the card made one new registry read. No retry sent a thermostat command. |
 | VT 11.0.1 and 12.1.1 | In Fan Only and Dry, VT forwarded the stored setpoint and its subsequent adjustment to the simulated equipment. |
 | VT 13.0.0-alpha1 and 13.0.0 | VT retained the change from 24°C to 24.1°C without sending equipment temperature commands in Fan Only or Dry. It still sent mode commands. Returning to Heat or Cool resumed regulation. |
 | VT Dashboard 0.5.0-beta1 and 0.5.2 | TI uses the thermostat’s advertised capabilities and readiness independently of Dashboard configuration restrictions. VT 11 and VT 13 alpha were paired with Dashboard 0.5.0-beta1. VT 12 and VT 13 stable used Dashboard 0.5.2. |

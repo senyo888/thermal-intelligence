@@ -36,7 +36,7 @@ Tap the LED to see which observation or restriction needs attention. The card di
 
 Check the selected entity, connection, provider readiness, advertised capabilities and VT lock scope. Missing readiness cannot enable fallback controls. Lock actions also require a verified administrator and complete provider capabilities; see [VT lock control](https://github.com/senyo888/thermal-intelligence/wiki/VT-lock-control).
 
-For a standard range thermostat, **Retry verification** appears only after Home Assistant has verified the thermostat at least once. If three attempts to subscribe to updates or three later identity checks fail, choose it to retry the failed step once. This also works when the dashboard stops showing the integration name after a successful check. Your temperature settings stay unchanged.
+For a standard range thermostat, **Retry verification** appears only after Home Assistant has verified the thermostat at least once. If three attempts to subscribe to updates or three later identity checks fail, choose it to retry the failed step once. If the integration name disappears and returns for the same thermostat, you can still retry. Wait for the new check to finish before adjusting the temperature. Your temperature settings stay unchanged.
 
 If the first verification failed and the button is missing, check the Home Assistant connection and reconnect the dashboard.
 
