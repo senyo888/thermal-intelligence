@@ -23,10 +23,10 @@ PRIVATE_DOCUMENTS = {
 }
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".svg", ".webp", ".gif"}
 
-# Frozen 1.0.3 distribution from 3488893ece5c1984c755349bb002f0e912ed4934.
+# Frozen 1.0.3 distribution from 4ed090062138bdac05a0bd9044bad1385624fecb.
 # Update only alongside an explicitly reviewed candidate promotion.
 DISTRIBUTION_HASHES = {
-    "dist/thermal-intelligence.js": "8a6e41f0567ac96154ce9aa99cc4e00c9ea374c8e01a83f3f95f5b30ede32be3",
+    "dist/thermal-intelligence.js": "b8b9c85e7c32a99b35a9fee67ff09ca491f9515226de667e6105dd1b22275568",
     "dist/LICENSE": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0",
 }
 HACS_METADATA = {
