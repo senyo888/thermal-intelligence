@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { finiteNumber, normalizeConfig } from './config.js';
 import { buildSourceTelemetry } from './telemetry.js';
-import { providerReadiness, resolveProvider } from '../providers/identity.js';
+import { IDENTITY_REQUIRED, registryIds, registryIdsConflict, providerReadiness, resolveProvider } from '../providers/identity.js';
 import { vthermDetails, vthermLock } from '../providers/vtherm.js';
 
 export const FEATURES = Object.freeze({ TARGET_TEMPERATURE: 1, TARGET_TEMPERATURE_RANGE: 2, FAN_MODE: 8, PRESET_MODE: 16, SWING_MODE: 32, SWING_HORIZONTAL_MODE: 512 });
@@ -10,6 +10,60 @@ const attr = (attributes, key) => own(attributes, key) ? attributes[key] : undef
 const number = (attributes, key) => finiteNumber(attr(attributes, key));
 const strings = (value) => Array.isArray(value) ? [...new Set(value.filter((item) => typeof item === 'string' && item.trim()))] : [];
 const serviceAvailable = (hass, name) => own(hass?.services?.climate, name) && hass.services.climate[name] !== null && hass.services.climate[name] !== undefined;
+
+// An omitted platform can signal a replacement under the same entity ID.
+// Only registry identifiers and target support matter, never live temperatures.
+export function partialRegistryKey(hass, entity) {
+  const row = hass?.entities?.[entity];
+  if (!row || row.entity_id !== entity || own(row, 'platform')) return null;
+  const flags = hass.states?.[entity]?.attributes?.supported_features;
+  const targets = Number.isSafeInteger(flags) && flags >= 0
+    ? flags & (FEATURES.TARGET_TEMPERATURE | FEATURES.TARGET_TEMPERATURE_RANGE) : null;
+  return JSON.stringify([targets, registryIds(row)]);
+}
+
+// Only observation treats an omitted device ID and a null device ID alike.
+// Keep the raw fields for registry conflict checks and replacement detection.
+function lyricObservationIds(row) {
+  const ids = registryIds(row);
+  if (ids.device_id === null) delete ids.device_id;
+  return ids;
+}
+
+export function sameLyricIds(left, right, verified = null) {
+  const prior = lyricObservationIds(left);
+  const current = lyricObservationIds(right);
+  // A sparse frontend row can gain the device already proved by the registry.
+  // Never use that exception to compare two independent registry replies.
+  if (!own(prior, 'device_id') && current.device_id != null && current.device_id === verified?.device_id) {
+    delete current.device_id;
+  }
+  return JSON.stringify(prior) === JSON.stringify(current);
+}
+
+// A partial row still needs the checked target capabilities. Once the Lyric
+// label returns, verify identity separately from the capabilities of the sent request.
+export function matchesLyricIdentity(hass, entity, proof) {
+  const row = hass?.entities?.[entity];
+  if (!proof || !row || row.entity_id !== entity) return false;
+  if (!own(row, 'platform')) return proof.key === partialRegistryKey(hass, entity);
+  if (row.platform !== 'lyric') return false;
+  const { verified } = proof;
+  if (registryIdsConflict(verified, row)) return false;
+  const visible = lyricObservationIds(proof.visible);
+  const ids = lyricObservationIds(row);
+  return Object.keys(visible).every(key => ids[key] === visible[key])
+    && Object.keys(ids).every(key => own(visible, key) || ids[key] === verified[key]);
+}
+
+// A confirmed range-only replacement must not pass its edit permission
+// to a different row, even when the row vanishes between two hass updates.
+export function rangeRegistryKey(hass, entity) {
+  const flags = hass?.states?.[entity]?.attributes?.supported_features;
+  if (!Number.isSafeInteger(flags) || flags < 0 || !(flags & FEATURES.TARGET_TEMPERATURE_RANGE)
+      || (flags & FEATURES.TARGET_TEMPERATURE)) return null;
+  return partialRegistryKey(hass, entity);
+}
 
 function activityFor(state, provider, available, connected) {
   if (!connected) return { label: 'Disconnected', detail: 'Activity cannot be refreshed.' };
@@ -26,7 +80,11 @@ export function buildModel(hass, rawConfig, identity = null, { now = Date.now(),
   const attributes = state?.attributes ?? {};
   const connected = hass?.connected === true || (hass?.connected !== false && hass?.connection?.connected === true);
   const available = !!state && typeof state.state === 'string' && !['unknown', 'unavailable', ''].includes(state.state);
-  const provider = resolveProvider(config, identity);
+  // In-place registry changes can precede the next hass update and render.
+  const partial = identity?.platform === 'lyric' ? partialRegistryKey(hass, config.entity) : null;
+  const replaced = identity?.rangeKey !== undefined && identity.rangeKey !== rangeRegistryKey(hass, config.entity);
+  const proof = replaced || (partial !== null && partial !== identity.partialKey) ? IDENTITY_REQUIRED : identity;
+  const provider = resolveProvider(config, proof, hass?.entities?.[config.entity]);
   const readiness = providerReadiness(provider, attributes);
   const ready = connected && available && readiness.ready;
   const unitValue = hass?.config?.unit_system?.temperature;
@@ -39,15 +97,32 @@ export function buildModel(hass, rawConfig, identity = null, { now = Date.now(),
   const flags = number(attributes, 'supported_features');
   const supported = Number.isSafeInteger(flags) && flags >= 0 ? flags : 0;
   const has = (flag) => (supported & flag) === flag;
-  const ranged = has(FEATURES.TARGET_TEMPERATURE_RANGE) && (state?.state === 'heat_cool' || !has(FEATURES.TARGET_TEMPERATURE));
-  const keys = ranged ? ['target_temp_low', 'target_temp_high'] : has(FEATURES.TARGET_TEMPERATURE) ? ['temperature'] : [];
-  const targets = Object.fromEntries(keys.map((key) => [key, number(attributes, key)]));
   const boundsValid = min !== null && max !== null && min < max && Number.isFinite(max - min);
+  // Lyric can report both endpoints in Heat or Cool, but its service only
+  // consumes a pair in Auto. Never infer a writable setpoint from either end.
+  const lyric = provider.status === 'verified' && identity.platform === 'lyric';
+  const single = has(FEATURES.TARGET_TEMPERATURE);
+  const range = has(FEATURES.TARGET_TEMPERATURE_RANGE);
+  const singleMode = state?.state === 'heat' || state?.state === 'cool';
+  let readOnlyRange = false;
+  if (lyric && ready && singleMode && single && range && unit && boundsValid && attr(attributes, 'temperature') === null) {
+    const low = number(attributes, 'target_temp_low');
+    const high = number(attributes, 'target_temp_high');
+    readOnlyRange = low !== null && high !== null && min <= low && low <= high && high <= max;
+  }
+  const ranged = readOnlyRange || (range && (state?.state === 'heat_cool' || (!lyric && !single)));
+  const singleTarget = single && (!lyric || singleMode);
+  const keys = ranged ? ['target_temp_low', 'target_temp_high'] : singleTarget ? ['temperature'] : [];
+  const targets = Object.fromEntries(keys.map((key) => [key, number(attributes, key)]));
   const stepValid = step !== null && step > 0 && boundsValid && step <= max - min && Number.isSafeInteger(Math.floor((max - min) / step));
   const targetsValid = keys.length > 0 && keys.every((key) => targets[key] !== null && targets[key] >= min && targets[key] <= max)
     && (!ranged || targets.target_temp_low <= targets.target_temp_high);
   let reason = !config.entity ? 'Select a climate entity.' : !connected ? 'Home Assistant is disconnected.' : !available ? 'The climate entity is unavailable or unknown.' : !readiness.ready ? readiness.reason : '';
   const controlReason = reason;
+  if (readOnlyRange) {
+    provider.reason = 'Lyric reports both targets during automatic changeover. The range is read-only in Heat and Cool.';
+    reason = provider.reason;
+  }
   if (!reason) reason = !keys.length ? 'Temperature setting is unsupported.' : !unit ? 'Temperature unit is unknown.' : !boundsValid ? 'Temperature limits are invalid or unavailable.' : !stepValid ? 'Temperature step is invalid.' : !targetsValid ? 'The current target is invalid or unavailable.' : !serviceAvailable(hass, 'set_temperature') ? 'The set_temperature service is unavailable.' : '';
   const canSet = ready && !reason;
   const choiceSpecs = [
@@ -75,7 +150,7 @@ export function buildModel(hass, rawConfig, identity = null, { now = Date.now(),
     entity: config.entity, name: config.name || attr(attributes, 'friendly_name') || config.entity || 'Thermal Intelligence',
     provider, connected, available, ready, readiness, unit, min, max, step, stepSource,
     lock: provider.kind === 'vtherm' ? vthermLock(attributes, connected && available) : null,
-    keys, targets, ranged, current, choices, canSet, reason,
+    keys, targets, ranged, readOnlyRange, current, choices, canSet, reason,
     attrs: attributes, state: state?.state ?? null, action: available ? attr(attributes, 'hvac_action') ?? null : null,
     activity: activityFor(state, provider, available, connected),
     ownership: { label: 'Unknown', detail: 'No authoritative ownership contract is configured; presets and temperatures do not establish ownership.' },

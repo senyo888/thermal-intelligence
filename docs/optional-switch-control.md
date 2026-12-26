@@ -31,6 +31,16 @@ Only one item is supported. `version`, `enabled`, `kind` and `entity` must have 
 
 ## Use and reported results
 
+In the development build, a switch paired with a Honeywell Lyric thermostat can show **On** or **Off** while Home Assistant is still verifying the thermostat. The button stays disabled until the switch and thermostat checks agree in the current session. Once enabled, it still requires a new confirmation. A later check of the thermostat’s temperature settings can pause new actions while the card continues to show feedback for a switch request already sent.
+
+If the switch lookup stalls or fails, supported thermostat adjustments can resume when both current thermostat checks confirm the provider and previously known identifiers. Using the switch still requires verification of the pair.
+
+If both checks explicitly confirm that a disputed device or configuration link was removed, they must agree on the thermostat’s registry entry ID. That can restore adjustments for an ordinary Standard thermostat. Lyric and VT stay paused until Home Assistant verifies the pair, even if you selected Standard. A saved mapping can supply identity evidence for VT, but TI never offers the optional switch control for VT. See [thermostat recovery](provider-contracts.md#mapped-thermostat-recovery).
+
+With **Standard** selected, Home Assistant can verify a switch and its non-Lyric thermostat together before a separate thermostat check finishes. If that check simply times out, you can still confirm the switch action while the pair remains verified and available. Thermostat adjustments stay paused. If Home Assistant rejects a retry or returns an invalid entry, wait for verification and open a new confirmation. This exception excludes VT, conflicting identities and thermostats awaiting Lyric verification.
+
+The registry listener can start before or after that timeout. If the thermostat and switch have already been verified when the listener starts, a fresh thermostat check can briefly pause the switch. If that check times out, you can open a new confirmation for the same verified pair. The switch stays disabled while Home Assistant refreshes the mapping. A changed integration or conflicting registry identifier still requires an independent check. If the new check omits a disputed identifier, controls stay paused until Home Assistant confirms it.
+
 The button shows the switch's reported state. Select it to review the exact target and requested direction, then confirm **Turn on** or **Turn off**. Both directions require confirmation. Changed state, identity, configuration or connection invalidates an open confirmation; close it and review a new action. If an unavailable switch recovers, the original confirmation stays disabled and explains that a fresh confirmation is required. There is no automatic retry, generic toggle, alternate target or compensating thermostat command.
 
 The card sends only `switch.turn_on` or `switch.turn_off` with one entity ID. Home Assistant remains responsible for authorization. Reading the switch or seeing its registry entry does not grant permission to control it; backend refusals produce a generic failure message. This is not an emergency-stop path, a global lock or a guarantee against other automations and users changing the system.

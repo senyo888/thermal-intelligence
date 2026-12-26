@@ -1,5 +1,11 @@
 # Compatibility
 
+## Honeywell Lyric in development
+
+The [Lyric integration](https://github.com/home-assistant/core/blob/88cf139e2cae5a6b00e7c4ee747b0cf28178b572/homeassistant/components/lyric/climate.py#L226-L289) can report Heat or Cool with a pair of targets during automatic changeover. The released v1.0.2 card shows the target as unavailable in this case. The development build [shows both targets as read-only](card-configuration.md#honeywell-lyric).
+
+Synthetic card tests and isolated checks of the Home Assistant Core 2026.12.3 service and Lyric handlers cover this case. No physical Lyric thermostat or vendor service was tested.
+
 <a id="prepared-v102-candidate"></a>
 
 ## 1.0.2 package

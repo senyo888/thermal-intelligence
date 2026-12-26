@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeConfig, finiteNumber, snapshotDialogConfig } from '../../src/model/config.js';
-import { buildModel, quantize, targetPayload, targetBoundary, FEATURES } from '../../src/model/climate.js';
+import { buildModel, matchesLyricIdentity, partialRegistryKey, quantize, targetPayload, targetBoundary, FEATURES } from '../../src/model/climate.js';
+import { registryIds, registryIdsConflict } from '../../src/providers/identity.js';
 import { readOwnPath } from '../../src/model/telemetry.js';
 import { HUMIDITY_DEFAULTS, humidityBands, humidityBand, humidityGradient, moveHumidityBoundary, validHumidityBands, legacyHumidityBands } from '../../src/model/humidity.js';
 
@@ -136,6 +137,16 @@ test('auto needs matching registry evidence; names never identify providers', ()
     assert.equal(m.canSet, false); assert.equal(m.provider.status, 'invalid');
   }
   assert.equal(buildModel(h, { ...config, adapter: 'vtherm' }, identity).canSet, false);
+});
+
+test('fresh VT evidence blocks dispatch with a stale standard identity before the next render', () => {
+  const h = { ...fixture({ temperature: 20 }), entities: { [entity]: vtIdentity } };
+  for (const previous of [null, identity, lyric]) {
+    const m = buildModel(h, { entity, adapter: 'standard' }, previous);
+    assert.equal(m.ready, false);
+    assert.equal(m.choices.some(choice => choice.enabled), false);
+    assert.throws(() => targetPayload(m, 'temperature', 21));
+  }
 });
 
 test('known VT cannot bypass missing, false or malformed readiness with standard adapter', () => {
@@ -337,6 +348,205 @@ test('fan and both swing directions require their independent flags and option l
   for (const key of ['fan_mode', 'swing_mode', 'swing_horizontal_mode']) assert.equal(m.choices.find((c) => c.key === key).enabled, true);
   h.states[entity].attributes.fan_modes = []; m = buildModel(h, config, identity);
   assert.equal(m.choices.find((c) => c.key === 'fan_mode').enabled, false);
+});
+
+const lyric = { entity_id: entity, platform: 'lyric' };
+const changeover = {
+  supported_features: 3, temperature: null, target_temp_low: 19, target_temp_high: 24,
+  min_temp: 4.5, max_temp: 37, hvac_modes: ['off', 'heat', 'cool', 'heat_cool'],
+};
+
+test('Lyric mode evidence survives target changes only after the platform is restored', () => {
+  const h = fixture({ supported_features: 1 });
+  const row = { entity_id: entity, config_entry_id: 'entry' };
+  h.entities = { [entity]: row };
+  const proof = { visible:registryIds(row), verified:{ config_entry_id:'entry', device_id:'device' }, key:partialRegistryKey(h, entity) };
+  assert.equal(matchesLyricIdentity(h, entity, proof), true);
+  h.states[entity].attributes.supported_features = 2;
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
+  Object.assign(row, { platform:'lyric', device_id:'device' });
+  assert.equal(matchesLyricIdentity(h, entity, proof), true);
+  assert.equal(buildModel(h, config, { entity_id:entity, platform:'lyric' }).canSet, false);
+  delete row.platform;
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
+});
+
+test('a restored Lyric label distinguishes absent device IDs from a contradictory device', () => {
+  const h = fixture();
+  const row = { entity_id: entity, platform: 'lyric', id: 'row', device_id: null };
+  h.entities = { [entity]: row };
+  const proof = { visible: { id: 'row' }, verified: { id: 'row' } };
+  assert.equal(matchesLyricIdentity(h, entity, proof), true);
+  proof.verified.device_id = 'device';
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
+  row.device_id = 'device';
+  assert.equal(matchesLyricIdentity(h, entity, proof), true);
+  delete row.device_id;
+  proof.visible.device_id = 'device';
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
+});
+
+test('a restored Lyric label cannot vouch for missing, changed or unverified identifiers', () => {
+  const h = fixture();
+  const proof = { visible:{ id:'row' }, verified:{ id:'row', device_id:'verified' } };
+  for (const change of [{id:'replacement'}, {id:undefined}, {device_id:'other'}, {unique_id:'new'},
+    {entity_id:'climate.other'}, {platform:'generic_thermostat'}, {platform:'versatile_thermostat'}]) {
+    h.entities = { [entity]:{ entity_id:entity, id:'row', platform:'lyric', ...change } };
+    assert.equal(matchesLyricIdentity(h, entity, proof), false);
+  }
+  h.entities = { [entity]:{ entity_id:entity, platform:'lyric', device_id:'verified' } };
+  assert.equal(matchesLyricIdentity(h, entity, proof), false);
+});
+
+test('Lyric auto changeover shows both endpoints without authorizing an edit in Heat or Cool', () => {
+  for (const mode of ['heat', 'cool']) {
+    const h = fixture(changeover);
+    h.states[entity].state = mode;
+    const m = buildModel(h, config, lyric);
+    assert.deepEqual(m.targets, { target_temp_low: 19, target_temp_high: 24 });
+    assert.equal(m.state, mode);
+    assert.equal(m.canSet, false);
+    assert.equal(m.choices.find(c => c.key === 'hvac_mode').enabled, true);
+    assert.throws(() => targetPayload(m, 'target_temp_low', 19.5), /read.only/i);
+    assert.throws(() => targetBoundary(m, 'target_temp_high', true));
+    assert.equal(m.arc.responding, false);
+  }
+});
+
+test('Lyric range display requires verified identity, a null single target and two valid endpoints', () => {
+  const h = fixture(changeover);
+  for (const entry of [null, identity, vtIdentity, { ...lyric, entity_id: 'climate.other' }]) {
+    const m = buildModel(h, { entity, adapter: 'standard' }, entry);
+    assert.equal(m.ranged, false);
+    assert.equal(m.canSet, false);
+  }
+  for (const invalid of [
+    { target_temp_low: null }, { target_temp_high: undefined }, { target_temp_low: 25 },
+    { target_temp_low: 4 }, { target_temp_high: 38 }, { target_temp_low: 'unknown' },
+    { min_temp: null }, { temperature: 'unavailable' }, { supported_features: 1 },
+  ]) {
+    const m = buildModel(fixture({ ...changeover, ...invalid }), config, lyric);
+    assert.equal(m.ranged, false);
+    assert.equal(m.canSet, false);
+  }
+  for (const mode of ['off', 'unknown', 'unavailable']) {
+    h.states[entity].state = mode;
+    const m = buildModel(h, config, lyric);
+    assert.equal(m.ranged, false);
+    assert.equal(m.canSet, false);
+  }
+});
+
+for (const visibleIds of [{}, { device_id: null }, { config_entry_id: 'entry' }]) {
+  test(`removing a Lyric row blocks controls even with visible IDs ${JSON.stringify(visibleIds)}`, () => {
+    const h = { ...fixture({ temperature: 20 }), entities: {} };
+    const identity = { ...lyric, verifiedIds: { ...visibleIds }, visibleIds };
+    for (const adapter of ['auto', 'standard']) {
+      h.entities[entity] = { ...lyric, ...visibleIds };
+      assert.equal(buildModel(h, { entity, adapter }, identity).canSet, true);
+      delete h.entities[entity];
+      const model = buildModel(h, { entity, adapter }, identity);
+      assert.equal(model.ready, false);
+      assert.equal(model.choices.some(choice => choice.enabled), false);
+      assert.throws(() => targetPayload(model, 'temperature', 21));
+      // A new lookup with no frontend row is independent evidence.
+      assert.equal(buildModel(h, { entity, adapter }, { ...identity, visibleIds: null }).canSet, true);
+    }
+  });
+}
+
+test('a first Lyric device ID needs evidence even if no device field was cached', () => {
+  const row = { ...lyric, config_entry_id: 'entry' };
+  const h = { ...fixture({ temperature: 20 }), entities: { [entity]: row } };
+  const ids = { config_entry_id: 'entry' };
+  const identity = { ...lyric, verifiedIds: { ...ids }, visibleIds: { ...ids } };
+  for (const adapter of ['standard', 'auto']) {
+    delete row.device_id;
+    assert.equal(buildModel(h, { entity, adapter }, identity).canSet, true);
+    row.device_id = null;
+    assert.equal(buildModel(h, { entity, adapter }, identity).canSet, true);
+    row.device_id = 'new';
+    const model = buildModel(h, { entity, adapter }, identity);
+    assert.equal(model.ready, false);
+    assert.equal(model.choices.some(choice => choice.enabled), false);
+    assert.throws(() => targetPayload(model, 'temperature', 21));
+  }
+  identity.verifiedIds.device_id = 'new';
+  assert.equal(buildModel(h, config, identity).canSet, true);
+});
+
+test('a conflicting complete Lyric row blocks edits before a new registry read', () => {
+  const verified = { ...lyric, device_id: 'original' };
+  const h = { ...fixture({ temperature: 20 }), entities: { [entity]: { ...verified } } };
+  assert.equal(buildModel(h, config, verified).canSet, true);
+  h.entities[entity].device_id = 'replacement';
+  for (const adapter of ['standard', 'auto']) {
+    const model = buildModel(h, { entity, adapter }, verified);
+    assert.equal(model.ready, false);
+    assert.equal(model.choices.some(choice => choice.enabled), false);
+    assert.throws(() => targetPayload(model, 'temperature', 21));
+  }
+});
+
+test('a Lyric identity conflict disables all climate choices without weakening VT readiness', () => {
+  for (const [verified, replacement] of [[lyric, identity], [identity, lyric], [lyric, vtIdentity]]) {
+    const h = { ...fixture({ temperature: 20 }), entities: { [entity]: replacement } };
+    const m = buildModel(h, { entity, adapter: 'standard' }, verified);
+    assert.equal(m.provider.status, 'invalid');
+    assert.equal(m.ready, false);
+    assert.equal(m.choices.some(choice => choice.enabled), false);
+    assert.throws(() => targetPayload(m, 'temperature', 21));
+  }
+  const h = { ...fixture({ temperature: 20, is_ready: false }), entities: { [entity]: lyric } };
+  const vt = buildModel(h, { entity, adapter: 'standard' }, vtIdentity);
+  assert.equal(vt.provider.kind, 'vtherm');
+  assert.equal(vt.canSet, false);
+});
+
+test('in-place platform omission blocks a previously verified Lyric command before the next render', () => {
+  const h = { ...fixture({ temperature: 20 }), entities: { [entity]: { ...lyric } } };
+  assert.equal(buildModel(h, config, lyric).canSet, true);
+  delete h.entities[entity].platform;
+  const m = buildModel(h, { entity, adapter: 'standard' }, lyric);
+  assert.equal(m.ready, false);
+  assert.equal(m.choices.some(choice => choice.enabled), false);
+  assert.throws(() => targetPayload(m, 'temperature', 21));
+  assert.equal(buildModel(h, config, identity).canSet, true);
+});
+
+test('Lyric never substitutes a different payload shape for the reported mode', () => {
+  const h = fixture({ ...changeover, supported_features: 2 });
+  const state = h.states[entity];
+  assert.equal(buildModel(h, config, identity).canSet, true, 'ordinary range-only climate');
+  const conflict = buildModel({ ...h, entities: { [entity]: lyric } }, config, identity);
+  assert.equal(conflict.ready, false);
+  assert.equal(conflict.canSet, false);
+  for (const mode of ['heat', 'cool', 'off']) {
+    state.state = mode;
+    const m = buildModel(h, config, lyric);
+    assert.equal(m.canSet, false);
+    assert.throws(() => targetPayload(m, 'target_temp_low', 20));
+  }
+  state.state = 'heat_cool';
+  assert.equal(buildModel(h, config, lyric).canSet, true);
+  Object.assign(state.attributes, { supported_features: 1, temperature: 20 });
+  for (const mode of ['heat_cool', 'off']) {
+    state.state = mode;
+    assert.equal(buildModel(h, config, lyric).canSet, false);
+  }
+});
+
+test('Lyric retains ordinary single setpoints and editable Auto ranges', () => {
+  const h = fixture(changeover);
+  h.states[entity].state = 'heat_cool';
+  assert.deepEqual(targetPayload(buildModel(h, config, lyric), 'target_temp_high', 25),
+    { target_temp_low: 19, target_temp_high: 25 });
+  for (const mode of ['heat', 'cool']) {
+    h.states[entity].state = mode;
+    Object.assign(h.states[entity].attributes, { temperature: 21, target_temp_low: null, target_temp_high: null });
+    const m = buildModel(h, config, lyric);
+    assert.deepEqual(targetPayload(m, 'temperature', 21.5), { temperature: 21.5 });
+  }
 });
 
 test('ranges preserve the other endpoint and reject crossing, bad partners or unsupported keys', () => {
@@ -724,5 +934,15 @@ test('disabled valve mappings retain thermostat activity and never substitute an
     assert.equal(m.output.kind,'thermostat');
     assert.equal(m.output.text,'Heating (reported)');
     assert.equal(m.canSet,true);
+  }
+});
+
+test('a lookup that began without a registry row can retain later identifiers and reject a conflicting reply', () => {
+  for (const row of [null, undefined, { entity_id: entity }]) {
+    const seen = registryIds(row);
+    assert.equal(registryIdsConflict(seen, undefined), false);
+    Object.assign(seen, registryIds({ entity_id: entity, device_id: 'first' }));
+    assert.equal(registryIdsConflict(seen, { device_id: 'second' }), true);
+    assert.deepEqual(registryIds(row), {});
   }
 });

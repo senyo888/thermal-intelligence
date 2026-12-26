@@ -182,7 +182,7 @@ The earlier local preview's `theme` option is no longer the appearance control. 
 
 Identity lookup is tied to the active connection, socket and user session. A session change invalidates the previous lookup; reconnecting retries identity checks without replaying commands. Remembered VT restrictions stay scoped to their connection, preventing an unavailable lookup from silently relaxing a known provider's readiness requirements.
 
-A failed lookup can recover from matching frontend registry metadata. Otherwise, later HA updates allow at most two additional reads after one-second and two-second cooldowns within the same entity/configuration/session. There is no background retry loop. Exhausted or malformed evidence remains unavailable until valid metadata or a new context arrives; recovery never sends a thermostat command.
+Where cached evidence is eligible, matching frontend registry metadata can restore controls after a failed lookup. Otherwise, later Home Assistant updates normally allow two more reads after delays of one and two seconds. There is no background retry loop. After a third failure, a [corrected VT identity](provider-contracts.md#vt-registry-correction) can justify one final check if the dashboard corrects the conflicting fields and a fresh mapping lookup confirms the replacement. TI never sends a thermostat command during recovery.
 
 VT requires literal boolean `is_ready: true`. Unknown readiness, initialization in progress, applicable user locking, an unavailable climate entity or a disconnected session disables dependent controls. The model does not relax these restrictions to make a control appear usable.
 
@@ -193,6 +193,28 @@ Limits, targets and advertised step come from the climate entity. If no step is 
 The card quantizes target edits to the valid step grid within the provider limits. A range edit preserves the other endpoint and cannot cross it. Home and End choose the first and last feasible step for the selected endpoint. If a provider reports an off-grid sibling, the draft still respects it, but the final request remains blocked unless the complete payload satisfies the existing step validation. Unknown units or invalid temperature data disable temperature editing; independently valid mode or preset controls can remain available. No configuration option invents a temperature range, preset, fan mode or swing capability.
 
 Frost is selectable only if the provider advertises its exact preset value. For example, `preset_labels: {frost: Frost}` changes that value's display label; it neither creates Frost support nor maps an unrelated preset to a different service value. Preset `none` and a coincident target temperature do not establish manual ownership or the absence of a schedule.
+
+### Honeywell Lyric
+
+In the development build, the card can show **Lower** and **Upper** targets while Lyric reports Heat or Cool during automatic changeover. If you see **Range · read-only**, open the thermostat overview for details. Home Assistant needs to identify the entity as Lyric. No extra card setting is required.
+
+You can still adjust a normal single target in Heat or Cool. When Lyric reports Auto, shown as **Heat & cool** (`heat_cool`) in TI, you can adjust either end of a valid range.
+
+If an [optional switch](optional-switch-control.md) identifies the thermostat as Lyric first, TI shows the switch state and pauses thermostat adjustments until Home Assistant verifies the thermostat. Selecting **Standard** or refreshing the switch cannot bypass this check. If the results disagree, TI checks the thermostat again. Supported adjustments can resume while the switch is unavailable if both current checks confirm the provider and previously known identifiers. If both checks instead confirm that a disputed device or configuration link was removed, Lyric adjustments stay paused until Home Assistant verifies the thermostat and switch together. See [how TI verifies a changed link](provider-contracts.md#mapped-thermostat-recovery).
+
+If a thermostat using the standard climate adapter changes to or from Lyric under the same entity ID, the card discards unfinished edits and checks the registry again. Controls stay paused until Home Assistant confirms the integration, even if you select the Standard adapter or the conflicting entry disappears. After a card edit or reconnect, a known Lyric thermostat also needs a fresh registry check. Once controls return, start a new adjustment.
+
+When a device ID first appears or changes on a Lyric thermostat, TI pauses controls until it can verify the device. If Home Assistant has already verified that ID, its appearance alone does not end tracking. A missing integration name can still require another check. A new device cannot confirm a request sent to the previous thermostat. Check the current setting before making another adjustment.
+
+If the entire registry entry disappears from the dashboard, TI cancels unfinished edits and pauses controls for a fresh check. An earlier request stays uncertain even if the target later matches. Check the current setting before trying again. TI can still use a thermostat that Home Assistant verifies directly when the dashboard has no cached entry.
+
+If the integration name disappears, TI pauses controls and checks the registry again. A request already sent can still be confirmed if the same thermostat is verified in time. A confirmed replacement can then use its own temperature controls without a reconnect.
+
+In the development build, each thermostat registry check waits up to ten seconds. If it times out, thermostat adjustments stay paused until a fresh check confirms the thermostat. The card ignores late replies. If a device identifier changes or Home Assistant restores a missing integration name during reconnect, TI checks the latest entry once the earlier check finishes or times out. The discarded result does not count as a failed check. After three failed checks, reconnect to try again.
+
+If Home Assistant updates the thermostat’s label or the thermostat changes which temperature controls it offers, TI can still confirm a pending request after verifying the same Lyric thermostat. The requested mode or target must still be valid. The check does not restart the ten-second timer. If the result is uncertain, check the current setting before trying again. TI never repeats the request.
+
+If you replace a Lyric thermostat with one that only accepts a range, the card can check again when Home Assistant announces the replacement. If Heat or Cool still shows no editable targets, open the thermostat overview once the previous request has finished. The card checks the registry again when the integration name is missing. Opening the overview sends no thermostat command.
 
 ## Original source mappings and named features
 

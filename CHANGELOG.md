@@ -8,6 +8,7 @@ RC1 carries forward the VT compatibility fixes from Beta 1. The picker shows **T
 
 ## 1.0.3-beta.1 — Unreleased
 
+- Show both [Honeywell Lyric targets](docs/card-configuration.md#honeywell-lyric) during automatic changeover when Heat or Cool reports a range. The range is read-only in those modes.
 - Open Home Assistant’s native Auto Start/Stop controls for a verified VT plugin switch. Built-in VT switches remain supported. [VT 13 migration guidance](docs/card-configuration.md#before-moving-to-vt-13-alpha)
 - Cancel unfinished temperature adjustments when the mode or preset changes. A matching value after a mode change can no longer confirm an earlier temperature or preset request.
 - Clarify how [Fan Only and Dry](docs/command-contract.md#mode-changes-in-development) can retain a target while the provider withholds a temperature command from the equipment.
