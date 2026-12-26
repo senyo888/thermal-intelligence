@@ -220,3 +220,17 @@ test('both VT switch types need a shared thermostat identifier and no conflictin
     assert.equal(resolve({device_id:'another',config_entry_id:'room'}),null);
   }
 });
+
+test('an omitted platform needs verified VT evidence and still checks every supplied identifier',()=>{
+  const display={entity_id:entity,config_entry_id:'entry',device_id:'device'};
+  const proof={entity_id:entity,platform:'versatile_thermostat',registryRead:true,
+    verifiedIds:{config_entry_id:'entry',device_id:'device',id:'row'}};
+  const capture=(identity,row=display)=>captureVTClimate(entity,identity,{[entity]:row});
+  assert.deepEqual(capture(proof).ids,proof.verifiedIds);
+  for(const identity of [null,{...proof,platform:'template'},{...proof,entity_id:'climate.other'},
+      {...proof,verifiedIds:{device_id:'device'}}])assert.equal(capture(identity),null);
+  for(const change of [{platform:null},{platform:undefined},{platform:''},{platform:'template'},
+      {config_entry_id:'other'},{id:'other'},{device_id:'other'},{hidden:true},{disabled_by:'user'}]){
+    assert.equal(capture(proof,{...display,...change}),null);
+  }
+});

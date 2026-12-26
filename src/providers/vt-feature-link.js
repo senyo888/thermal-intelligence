@@ -7,6 +7,7 @@ const core = 'versatile_thermostat';
 const plugin = 'vtherm_auto_start_stop';
 const key = 'auto_start_stop_enable';
 const thermostatIds = ['id', 'unique_id', 'config_entry_id'];
+const identified = row => thermostatIds.some(field => text(row?.[field]));
 
 // HA can replace or mutate a partial display row while the registry list is in
 // flight. Preserve every known identifier, including those only present at
@@ -16,14 +17,27 @@ export function captureVTClimate(entity, identity, entities) {
   if (entities && !cached) return null;
   if (identity && (identity.entity_id !== entity || identity.platform !== core)) return null;
   if (cached && (!enabled(cached) || cached.hidden === true
-      || cached.entity_id !== entity || cached.platform !== core)) return null;
+      || cached.entity_id !== entity)) return null;
+  // An omitted platform can rely on existing VT proof. A supplied platform
+  // must agree, even when all the identifiers happen to match.
+  if (cached && (Object.hasOwn(cached, 'platform') ? cached.platform !== core
+      : !identified(identity?.verifiedIds))) return null;
   const ids = {};
   for (const row of [identity?.verifiedIds ?? identity, identity?.visibleIds, cached]) {
     if (registryIdsConflict(ids, row)) return null;
     Object.assign(ids, registryIds(row));
   }
-  if (!thermostatIds.some(field => text(ids[field]))) return null;
+  if (!identified(ids)) return null;
   return { ids, display: cached ? { ...cached } : null };
+}
+
+// A fresh click can select a replacement. Never reuse this display row as
+// provider authority or let it change a lookup already in flight.
+export function replacementVTClimate(entity, identity, entities) {
+  const row = entities?.[entity];
+  if (identity?.entity_id !== entity || identity.platform !== core || row?.platform !== core
+      || !(registryIdsConflict(identity.verifiedIds, row) || registryIdsConflict(identity.visibleIds, row))) return null;
+  return captureVTClimate(entity, null, entities);
 }
 
 // A reused entity ID may already belong to a different integration in the frontend.

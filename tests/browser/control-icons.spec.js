@@ -393,3 +393,75 @@ test('a device alone cannot authorize a native VT switch handoff',async({page})=
   expect(await page.evaluate(()=>nativeDetails)).toEqual([]);
   expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
 });
+
+for (const scenario of ['omitted platform','explicit conflict','same device','new device','old reply pending','stale registry','missing proof','changed after proof','device only','changed again']) {
+  test(`native VT controls verify a fresh click without reconnecting: ${scenario}`,async({page})=>{
+    await setupFeature(page,{id:'row0',device_id:'device0',config_entry_id:'room0',unique_id:'room0'});
+    await page.evaluate(scenario=>{
+      const entity=fixture.config.entity;
+      window.showRoom=index=>{
+        const device_id=scenario==='same device'?'device0':'device'+index;
+        const room='room'+index,platform='versatile_thermostat';
+        const anchor={entity_id:entity,device_id,platform,config_entry_id:room,unique_id:room,id:'row'+index};
+        const sw={entity_id:'switch.auto_'+index,device_id,platform:'vtherm_auto_start_stop',
+          config_entry_id:'global',unique_id:room+'_auto_start_stop_enable',translation_key:'auto_start_stop_enable'};
+        const display={entity_id:entity,platform,device_id,config_entry_id:room};
+        if(scenario==='omitted platform')delete display.platform;
+        if(scenario==='explicit conflict')display.platform='template';
+        if(index&&scenario==='device only')delete display.config_entry_id;
+        fixture.hass.entities={[entity]:display,[sw.entity_id]:sw};
+        fixture.hass.states[sw.entity_id]={entity_id:sw.entity_id,state:'off',attributes:{}};
+        window.currentRows=[anchor,sw];
+        fixture.refresh();
+      };
+      window.reads=[];
+      fixture.hass.callWS=async message=>{
+        reads.push(message.type);
+        if(message.type==='config/entity_registry/get'){
+          if(scenario==='stale registry')return original[0];
+          if(scenario==='missing proof')return {...currentRows[0],config_entry_id:undefined};
+          return currentRows[0];
+        }
+        if(message.type!=='config/entity_registry/list')throw Error(message.type);
+        if(!['omitted platform','explicit conflict'].includes(scenario)&&!window.finishOld){
+          return new Promise(resolve=>{window.finishOld=()=>resolve(currentRows);});
+        }
+        if(scenario==='changed again'){
+          const rows=currentRows;
+          showRoom(2);
+          return rows;
+        }
+        if(scenario==='changed after proof')return [{...currentRows[0],id:'other'},currentRows[1]];
+        return currentRows;
+      };
+      showRoom(0);
+      window.original=currentRows;
+    },scenario);
+    const icon=card(page).locator('[data-header-telemetry] [data-telemetry-key="vt:auto_start_stop"]');
+    const open=dialog(page).getByRole('button',{name:'Open VT auto start/stop controls'});
+    await icon.click();await open.click();
+    if(!['omitted platform','explicit conflict'].includes(scenario)){
+      await page.evaluate(scenario=>{
+        showRoom(1);
+        if(scenario!=='old reply pending')finishOld();
+      },scenario);
+      await expect(dialog(page)).toContainText('could not be verified');
+      expect(await page.evaluate(()=>nativeDetails)).toEqual([]);
+      await page.keyboard.press('Escape');await icon.click();await open.press('Enter');
+    }
+    const allowed=['omitted platform','same device','new device','old reply pending'].includes(scenario);
+    if(allowed){
+      const target=scenario==='omitted platform'?'switch.auto_0':'switch.auto_1';
+      await expect.poll(()=>page.evaluate(()=>nativeDetails)).toEqual([{entityId:target}]);
+      if(scenario==='old reply pending')await page.evaluate(()=>finishOld());
+      expect(await page.evaluate(()=>nativeDetails)).toEqual([{entityId:target}]);
+      expect(await page.evaluate(()=>reads)).toEqual(scenario==='omitted platform'
+        ? ['config/entity_registry/list']
+        : ['config/entity_registry/list','config/entity_registry/get','config/entity_registry/list']);
+    }else{
+      await expect(dialog(page)).toContainText('could not be verified');
+      expect(await page.evaluate(()=>nativeDetails)).toEqual([]);
+    }
+    expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
+  });
+}

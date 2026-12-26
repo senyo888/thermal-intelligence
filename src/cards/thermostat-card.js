@@ -19,7 +19,7 @@ import { MappedRegistry, registryEventAffects } from '../providers/mapped-regist
 import { mappedDialog } from './mapped-dialog.js';
 import { bindActivationFeedback, feedbackStyles } from './interaction-feedback.js';
 import { IconSettingsDialog } from './icon-settings-dialog.js';
-import { autoStartStopSwitch, captureVTClimate } from '../providers/vt-feature-link.js';
+import { autoStartStopSwitch, captureVTClimate, replacementVTClimate } from '../providers/vt-feature-link.js';
 
 const format = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 }).format(value) : '—';
 const REGISTRY_TIMEOUT_MS = 10000;
@@ -148,7 +148,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _updateContext(model = this.model()) {
     if (this._draftContext && !this._draftStillValid(model)) this._cancelDraft('Thermostat context changed. The draft was cancelled.');
     if(this._featureLookup&&(!this._guard(model).allowed||model.vtReadings.find(row=>row.vtKey==='auto_start_stop')?.status!=='available'))this._featureLookup=null;
-    if (this._featureLookup && !this._featureLookup.matches()) this._featureLookup.changed = true;
+    if (this._featureLookup && !this._featureLookup.matches()) {
+      this._featureLookup.cancel();
+      this._featureLookup = null;
+    }
     const capability = this._lockCapability();
     const mapped = this._mappedCapability(model);
     const checkingLyric = this._checkingTargets() && !!this._lyricTargetCheck.climateIdentity
@@ -335,21 +338,41 @@ export class ThermalIntelligenceCard extends HTMLElement {
     }
     const message=text=>{if(current()){const node=root.querySelector('[data-vt-feature-status]');if(node)node.textContent=text;}};
     const unavailable='A unique available VT auto start/stop switch could not be verified. Open VT device settings to check the feature.';
-    const captured=captureVTClimate(entity,this._identity,this._hass.entities);
-    if(!captured){message(unavailable);return;}
-    const matches=()=>{
-      const climate=captureVTClimate(entity,this._identity,this._hass.entities);
-      if(captured.display&&!climate?.display)return false;
-      return climate&&!registryIdsConflict(captured.ids,climate.ids);
+    const original = this._identity;
+    const verified = captureVTClimate(entity, original, this._hass.entities);
+    const captured = verified ?? replacementVTClimate(entity, original, this._hass.entities);
+    if (!captured) { message(unavailable); return; }
+    let proof = verified ? original : null;
+    const matches = () => {
+      if (this._identity !== original) return false;
+      const climate = captureVTClimate(entity, proof, this._hass.entities);
+      return climate && (!captured.display || climate.display) && !registryIdsConflict(captured.ids, climate.ids);
     };
-    // A conflicting observation invalidates this click even if the row changes back.
-    const token={matches,changed:false};this._featureLookup=token;
+    const token = { matches, cancel: () => message(unavailable) };
+    this._featureLookup = token;
+    const valid = () => {
+      if (this._featureLookup !== token || !eligible()) return false;
+      if (matches()) return true;
+      token.cancel();
+      return false;
+    };
     message('Finding this thermostat’s VT switch…');
     try {
+      // Bind a replacement independently for this navigation only. A switch
+      // lookup cannot grant thermostat, lock or mapped-switch permissions.
+      if (!verified) {
+        const row = await this._hass.callWS({type:'config/entity_registry/get',entity_id:entity});
+        if (!valid()) return;
+        if (row?.entity_id !== entity || row.platform !== 'versatile_thermostat'
+            || row.disabled_by != null || row.hidden_by != null || row.hidden === true
+            || !Object.keys(captured.ids).every(key => confirmsField(key, captured.ids, row))) {
+          token.cancel(); return;
+        }
+        proof = { entity_id: entity, platform: row.platform, verifiedIds: registryIds(row) };
+      }
       const entries=await this._hass.callWS({type:'config/entity_registry/list'});
-      if(this._featureLookup!==token||!eligible())return;
-      if(token.changed||!matches()){message(unavailable);return;}
-      const target=autoStartStopSwitch(entries,entity,this._hass.entities,captured.display,captured.ids),state=target?this._hass.states?.[target]:null;
+      if (!valid()) return;
+      const target=autoStartStopSwitch(entries,entity,this._hass.entities,captured.display,verified ? captured.ids : proof.verifiedIds),state=target?this._hass.states?.[target]:null;
       if(!target||state?.entity_id!==target||state.attributes?.restored===true||!['on','off'].includes(state.state)) {
         message(unavailable);return;
       }
