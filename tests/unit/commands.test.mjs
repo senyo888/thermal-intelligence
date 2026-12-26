@@ -59,6 +59,40 @@ function setup(options = {}) {
   return { hass, transport, calls, notifications, callbacks, coordinator, request, timeout };
 }
 
+for (const change of ['expected', 'before dispatch', 'reversed', 'other preset', 'stale report', 'no acknowledgement']) {
+  test(`Lyric hold transition is observation only (${change})`, async () => {
+    const f = setup();
+    const context = { hass: f.hass, entity: ENTITY, preview: false, model: {
+      ready: true, temperatureKey: 'single', lyricIdentity: { entity_id: ENTITY, platform: 'lyric' },
+    } };
+    f.hass.states[ENTITY].attributes.preset_mode = 'NoHold';
+    f.coordinator.updateContext(context);
+    const result = f.request({ validate: () => {
+      if (change === 'before dispatch') f.hass.states[ENTITY].attributes.preset_mode = 'TemporaryHold';
+      return allow();
+    } });
+    if (change === 'before dispatch') {
+      assert.equal(f.calls.length, 0);
+      assert.equal((await result).phase, 'failed');
+      return;
+    }
+    const report = (revision, preset_mode) => {
+      f.hass.states[ENTITY] = state(21, revision, { attributes: { temperature: 21, preset_mode } });
+      f.coordinator.updateContext(context);
+      f.coordinator.observe(f.hass.states[ENTITY]);
+    };
+    report(change === 'stale report' ? 0 : 1, change === 'other preset' ? 'PermanentHold' : 'TemporaryHold');
+    if (change === 'reversed') report(2, 'NoHold');
+    assert.notEqual(f.coordinator.status.phase, 'observed');
+    if (change !== 'no acknowledgement') f.transport.resolve();
+    await tick();
+    f.timeout();
+    assert.equal((await result).phase, change === 'expected' ? 'observed' : 'uncertain');
+    assert.equal(f.calls.length, 1);
+    assert.deepEqual(f.calls[0].payload, { entity_id: ENTITY, temperature: 21 });
+  });
+}
+
 test("default timers retain the browser global receiver when scheduling and clearing", async t => {
   const activeTimers = new Map();
   let scheduled = 0, cleared = 0;
@@ -209,6 +243,82 @@ test("rapid requests are refused while a request or transport is unresolved", as
   assert.equal(f.coordinator.busy, false);
   assert.equal(f.coordinator.status.phase, "uncertain");
 });
+
+for (const last of ['acknowledgement', 'report', 'registry proof', 'report before deadline']) {
+  test(`a delayed timer cannot extend a request awaiting ${last}`, async t => {
+    let now = 1000;
+    t.mock.method(Date, 'now', () => now);
+    const f = setup();
+    const context = { hass: f.hass, entity: ENTITY, preview: false };
+    const ready = { ...context, model: { ready: true, temperatureKey: 'single' } };
+    f.coordinator.updateContext(ready);
+    const result = f.request();
+    const [lateTimer] = f.callbacks.values();
+    if (last === 'registry proof') {
+      f.coordinator.updateContext({ ...context, model: { ready: false, checkingLyric: true, temperatureKey: 'single' } });
+    }
+    const report = () => f.coordinator.observe(f.hass.states[ENTITY] = state(21, 1));
+    if (last === 'acknowledgement' || last === 'registry proof') report();
+    if (last !== 'acknowledgement') { f.transport.resolve(); await tick(); }
+    now += last === 'report before deadline' ? 24 : last === 'report' ? 25 : 26;
+    if (last === 'acknowledgement') { f.transport.resolve(); await tick(); }
+    else if (last === 'registry proof') f.coordinator.updateContext(ready);
+    else report();
+    const expected = last === 'report before deadline' ? 'observed' : 'uncertain';
+    assert.equal(f.coordinator.status.phase, expected);
+    lateTimer();
+    assert.equal((await result).phase, expected);
+    assert.equal(f.coordinator.busy, false);
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+test('a late report cannot release a pending transport when its timer was delayed', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const f = setup();
+  const pending = f.request();
+  now += 30;
+  assert.equal(f.coordinator.observe(state(21, 1)).phase, 'uncertain');
+  assert.equal(f.coordinator.busy, true);
+  assert.equal((await f.request()).phase, 'failed');
+  f.transport.resolve();
+  await tick();
+  assert.equal((await pending).phase, 'uncertain');
+  assert.equal(f.coordinator.busy, false);
+  assert.equal(f.calls.length, 1);
+});
+
+for (const [command, trigger] of [
+  ['temperature', 'timer'], ['mode', 'timer'], ['temperature', 'late identity'],
+  ['mode', 'late identity'], ['temperature', 'late failure'], ['mode', 'late failure'],
+]) {
+  test(`Lyric ${command} timeout distinguishes missing identity proof from a missing report (${trigger})`, async t => {
+    let now = 1000;
+    t.mock.method(Date, 'now', () => now);
+    const f = setup();
+    const context = { hass: f.hass, entity: ENTITY, preview: false };
+    const ready = { ...context, model: { ready: true, temperatureKey: 'single' } };
+    f.coordinator.updateContext(ready);
+    const pending = f.request(command === 'mode' ? { service: 'set_hvac_mode', values: { hvac_mode: 'off' } } : {});
+    f.coordinator.updateContext({ ...context, model: { ready: false, checkingLyric: true, temperatureKey: 'single' } });
+    f.hass.states[ENTITY] = command === 'mode' ? state(19, 1, { state: 'off' }) : state(21, 1);
+    f.coordinator.observe(f.hass.states[ENTITY]);
+    f.transport.resolve();
+    await tick();
+    now += 25;
+    if (trigger === 'timer') f.timeout();
+    else f.coordinator.updateContext(trigger === 'late identity' ? ready : { ...context, model: { ready: false } });
+    const result = await pending;
+    assert.equal(result.phase, 'uncertain');
+    assert.match(result.message, /matching setting/i);
+    assert.match(result.message, /identity/i);
+    assert.doesNotMatch(result.message, /setting was not observed/);
+    f.coordinator.updateContext(ready);
+    assert.equal(f.coordinator.status, result);
+    assert.equal(f.calls.length, 1);
+  });
+}
 
 test("timeout after acceptance is uncertain and does not repeat the command", async () => {
   const f = setup();
@@ -550,6 +660,289 @@ test('submillisecond contrary climate reports supersede a match before acknowled
     assert.equal(f.coordinator.status.phase, 'accepted');
     f.coordinator.observe(observation(21, '001901'));
     assert.equal((await result).phase, 'observed');
+    assert.equal(f.calls.length, 1);
+  }
+});
+
+for (const [service, values, mode] of [
+  ['set_temperature', {temperature:21}, 'fan_only'],
+  ['set_preset_mode', {preset_mode:'comfort'}, 'dry'],
+]) {
+  test(`${service} cannot be confirmed by the same setting in ${mode} or on return`, async () => {
+    for (const acceptedFirst of [true, false]) {
+      const f = setup(), pending = f.request({ service, values });
+      if (acceptedFirst) { f.transport.resolve(); await tick(); }
+      else f.coordinator.observe(state(21, 1, {attributes:values}));
+      f.coordinator.observe(state(21, 2, {state:mode, attributes:values}));
+      assert.equal(f.coordinator.status.phase, 'uncertain');
+      assert.equal(f.coordinator.busy, !acceptedFirst);
+      f.coordinator.observe(state(21, 3, {attributes:values}));
+      f.transport.resolve(); await tick();
+      assert.equal((await pending).phase, 'uncertain');
+      assert.equal(f.coordinator.busy, false);
+      assert.equal(f.calls.length, 1);
+    }
+  });
+}
+
+test('a mode change during synchronous presentation prevents temperature dispatch', async () => {
+  const f = setup({onChange(status) {
+    if (status.phase === 'pending') f.hass.states[ENTITY] = state(19, 1, {state:'dry'});
+  }});
+  const pending = f.request();
+  assert.equal(f.calls.length, 0);
+  assert.equal((await pending).phase, 'failed');
+});
+
+test('changing mode retires displayed target confirmation without rewriting its result', async () => {
+  const f = setup(), pending = f.request();
+  f.transport.resolve(); await tick();
+  f.coordinator.observe(state(21, 2));
+  const result = await pending;
+  f.coordinator.observe(state(21, 1, {state:'dry'}));
+  assert.equal(f.coordinator.presentationStatus.phase, 'observed');
+  f.coordinator.observe(state(21, 3, {state:'dry'}));
+  assert.equal(f.coordinator.presentationStatus.phase, 'idle');
+  assert.equal(f.coordinator.status, result);
+  assert.equal(f.calls.length, 1);
+});
+
+test('without target evidence an identity check only defers a dispatched mode under its original deadline', async () => {
+  const f = setup();
+  const mode = { service: 'set_hvac_mode', values: { hvac_mode: 'off' } };
+  const checking = { hass: f.hass, entity: ENTITY, preview: false, model: { ready: false, checkingLyric: true } };
+  const result = f.request(mode);
+  const [timer] = f.callbacks.keys();
+  f.coordinator.updateContext(checking);
+  f.hass.states[ENTITY] = state(19, 1, { state: 'off' });
+  f.coordinator.observe(f.hass.states[ENTITY]);
+  f.transport.resolve();
+  await tick();
+  assert.equal(f.coordinator.status.phase, 'accepted');
+  assert.deepEqual([...f.callbacks.keys()], [timer]);
+  f.timeout();
+  assert.equal((await result).phase, 'uncertain');
+  assert.equal((await f.request(mode)).phase, 'failed');
+  assert.equal(f.calls.length, 1);
+  for (const request of [{}, { service: 'set_preset_mode', values: { preset_mode: 'comfort' } }]) {
+    const other = setup();
+    const pending = other.request(request);
+    other.coordinator.updateContext({ ...checking, hass: other.hass });
+    assert.equal((await pending).phase, 'uncertain');
+  }
+});
+
+test('a superseded mode observation cannot complete a request after a provider check', async () => {
+  const f = setup();
+  const result = f.request({ service: 'set_hvac_mode', values: { hvac_mode: 'off' } });
+  const current = { hass: f.hass, entity: ENTITY, preview: false };
+  f.coordinator.updateContext({ ...current, model: { ready: false, checkingLyric: true } });
+  for (const [mode, time] of [['off', 1], ['heat', 2], ['off', 1]]) {
+    f.hass.states[ENTITY] = state(19, time, { state: mode });
+    f.coordinator.observe(f.hass.states[ENTITY]);
+  }
+  f.transport.resolve();
+  await tick();
+  f.coordinator.updateContext(current);
+  assert.equal(f.coordinator.status.phase, 'accepted');
+  f.hass.states[ENTITY] = state(19, 3, { state: 'off' });
+  f.coordinator.observe(f.hass.states[ENTITY]);
+  assert.equal((await result).phase, 'observed');
+  assert.equal(f.calls.length, 1);
+});
+
+for (const scenario of ['new snapshot', 'early acknowledgement', 'no usable dates', 'reused baseline',
+  'unobserved replacement', 'contrary report', 'lost timestamp', 'stale timestamp', 'expired']) {
+  test(`Lyric snapshot confirmation after a recheck with ${scenario}`, async () => {
+    const f = setup();
+    const current = { hass: f.hass, entity: ENTITY, preview: false };
+    const ready = { ...current, model: { ready: true, temperatureKey: 'single' } };
+    const stamp = ['lost timestamp', 'stale timestamp'].includes(scenario) ? {} :
+      { last_updated: scenario === 'no usable dates' ? 'invalid' : undefined };
+    const baseline = f.hass.states[ENTITY] = state(19, 3, stamp);
+    f.coordinator.updateContext(ready);
+    const result = f.request();
+    f.coordinator.updateContext({ ...current, model: { ready: false, checkingLyric: true, temperatureKey: 'single' } });
+    if (scenario === 'early acknowledgement') { f.transport.resolve(); await tick(); }
+    const next = state(21, 2, scenario === 'lost timestamp' ? { last_updated: undefined } : stamp);
+    if (scenario === 'reused baseline') baseline.attributes.temperature = 21;
+    else f.hass.states[ENTITY] = next;
+    f.coordinator.observe(f.hass.states[ENTITY]);
+    assert.notEqual(f.coordinator.status.phase, 'observed');
+    if (scenario === 'expired') f.timeout();
+    f.coordinator.updateContext(ready);
+    if (scenario === 'unobserved replacement') f.hass.states[ENTITY] = { ...next };
+    if (scenario === 'contrary report') next.attributes.temperature = 18;
+    if (scenario !== 'early acknowledgement') { f.transport.resolve(); await tick(); }
+    f.timeout();
+    const valid = ['new snapshot', 'early acknowledgement', 'no usable dates'].includes(scenario);
+    assert.equal((await result).phase, valid ? 'observed' : 'uncertain');
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+for (const change of ['same context', 'new entity', 'new socket', 'new configuration', 'new user']) {
+  test(`expired Lyric request cannot affect another registry context after ${change}`, async () => {
+    let checks = 0;
+    const f = setup({ refreshLyric() { checks++; } });
+    const model = { ready: true, temperatureKey: 'single',
+      lyricIdentity: { entity_id: ENTITY, platform: 'lyric', visibleIds: {} } };
+    f.hass.entities = { [ENTITY]: { entity_id: ENTITY, platform: 'lyric' } };
+    const current = { hass: f.hass, entity: ENTITY, preview: false, model };
+    f.coordinator.updateContext(current);
+    const result = f.request();
+    f.timeout();
+    const expired = await result;
+    assert.equal(expired.phase, 'uncertain');
+    if (change === 'new entity') current.entity = 'climate.other';
+    if (change === 'new configuration') current.contextKey = 2;
+    if (change === 'new socket') f.hass.connection.socket = {};
+    if (change === 'new user') f.hass.user = { id: 'another-user' };
+    f.coordinator.updateContext(current);
+    delete f.hass.entities[ENTITY];
+    f.transport.resolve();
+    await tick();
+    assert.equal(checks, change === 'same context' ? 1 : 0);
+    assert.equal(f.coordinator.status, expired);
+    assert.equal(f.coordinator.busy, false);
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+for (const order of ['report first', 'acknowledgement first', 'never cached']) {
+  test(`Lyric request across frontend row removal with ${order}`, async () => {
+    const f = setup();
+    const identity = { entity_id: ENTITY, platform: 'lyric', visibleIds: order === 'never cached' ? null : {} };
+    f.hass.entities = order === 'never cached' ? {} : { [ENTITY]: { entity_id: ENTITY, platform: 'lyric' } };
+    f.coordinator.updateContext({ hass: f.hass, entity: ENTITY, preview: false,
+      model: { ready: true, temperatureKey: 'single', lyricIdentity: identity } });
+    const result = f.request();
+    const report = () => f.coordinator.observe(f.hass.states[ENTITY] = state(21, 1));
+    if (order === 'report first') report();
+    else { f.transport.resolve(); await tick(); }
+    delete f.hass.entities[ENTITY];
+    if (order === 'report first') f.transport.resolve();
+    else report();
+    await tick();
+    assert.equal(f.coordinator.status.phase, order === 'never cached' ? 'observed' : 'uncertain');
+    assert.equal((await result).phase, f.coordinator.status.phase);
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+for (const recovery of ['no refresh', 'same object', 'new snapshot', 'timestamp', 'baseline']) {
+  test(`Lyric timestamp-free contradiction before acknowledgement with ${recovery}`, async () => {
+    const f = setup();
+    const untimed = temperature => state(temperature, 0, { last_updated: undefined });
+    const baseline = f.hass.states[ENTITY] = untimed(19);
+    f.coordinator.updateContext({ hass: f.hass, entity: ENTITY, preview: false,
+      model: { ready: true, temperatureKey: 'single', lyricIdentity: { platform: 'lyric', entity_id: ENTITY } } });
+    const result = f.request();
+    const report = f.hass.states[ENTITY] = untimed(21);
+    f.coordinator.observe(report);
+    report.attributes.temperature = 18;
+    f.coordinator.observe(report);
+    const restored = recovery === 'new snapshot' ? untimed(21) : recovery === 'baseline' ? baseline : report;
+    restored.attributes.temperature = 21;
+    if (recovery === 'timestamp') restored.last_updated = state(21, 5).last_updated;
+    f.hass.states[ENTITY] = restored;
+    if (recovery !== 'no refresh') f.coordinator.observe(restored);
+    f.transport.resolve();
+    await tick();
+    f.timeout();
+    assert.equal((await result).phase, ['new snapshot', 'timestamp'].includes(recovery) ? 'observed' : 'uncertain');
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+for (const change of ['retired', 'failure']) {
+  test(`Lyric reply cannot confirm a request after a registry refresh ends in ${change}`, async () => {
+    const f = setup({ refreshLyric() {
+      if (change === 'failure') throw Error('Unavailable');
+      f.coordinator.cancel();
+    } });
+    f.coordinator.updateContext({ hass: f.hass, entity: ENTITY, preview: false,
+      model: { ready: true, temperatureKey: 'single', lyricIdentity: { platform: 'lyric', entity_id: ENTITY } } });
+    const result = f.request();
+    f.hass.states[ENTITY] = state(21, 1);
+    f.coordinator.observe(f.hass.states[ENTITY]);
+    f.transport.resolve();
+    assert.equal((await result).phase, 'uncertain');
+    assert.equal(f.coordinator.status.phase, 'uncertain');
+    assert.equal(f.calls.length, 1);
+  });
+}
+
+test('Lyric temperature verification holds only the original dispatched request until fresh proof', async () => {
+  const f = setup();
+  const context = { hass:f.hass, entity:ENTITY, preview:false };
+  const key = 'single';
+  const verified = { ...context, model:{ ready:true, temperatureKey:key } };
+  const checking = { ...context, model:{ ready:false, checkingLyric:true, temperatureKey:key } };
+  f.coordinator.updateContext(verified);
+  const result = f.request();
+  const timers = [...f.callbacks.keys()];
+  f.coordinator.updateContext(checking);
+  f.hass.states[ENTITY] = state(21, 1);
+  f.coordinator.observe(f.hass.states[ENTITY]);
+  f.transport.resolve();
+  await tick();
+  assert.equal(f.coordinator.status.phase, 'accepted');
+  assert.equal((await f.request()).phase, 'failed');
+  assert.deepEqual([...f.callbacks.keys()], timers);
+  f.coordinator.updateContext(verified);
+  assert.equal((await result).phase, 'observed');
+  assert.equal(f.calls.length, 1);
+  f.coordinator.updateContext(checking);
+  assert.equal((await f.request()).phase, 'failed');
+  assert.equal(f.calls.length, 1);
+});
+
+for (const command of ['temperature', 'mode']) {
+  for (const [conflict, restored] of [[1, 1], [2, 1], [2, 2], [2, 3]]) {
+    test(`Lyric ${command} remembers a conflict at ${conflict} during verification before a match at ${restored}`, async () => {
+      const f = setup();
+      const ready = { hass: f.hass, entity: ENTITY, preview: false,
+        model: { ready: true, temperatureKey: 'single', lyricIdentity: { entity_id: ENTITY, platform: 'lyric' } } };
+      const match = revision => command === 'mode' ? state(19, revision, { state: 'off' }) : state(21, revision);
+      f.coordinator.updateContext(ready);
+      const result = f.request(command === 'mode' ? { service: 'set_hvac_mode', values: { hvac_mode: 'off' } } : {});
+      f.hass.states[ENTITY] = match(1);
+      f.coordinator.observe(f.hass.states[ENTITY]);
+      f.coordinator.updateContext({ ...ready, model: { ready: false, checkingLyric: true, temperatureKey: 'single' } });
+      // The state dictionary can change twice without another hass assignment.
+      f.hass.states[ENTITY] = state(19, conflict);
+      f.transport.resolve();
+      await tick();
+      assert.notEqual(f.coordinator.status.phase, 'observed');
+      f.hass.states[ENTITY] = match(restored);
+      f.coordinator.updateContext(ready);
+      f.timeout();
+      assert.equal((await result).phase, restored > conflict ? 'observed' : 'uncertain');
+      assert.equal(f.calls.length, 1);
+    });
+  }
+}
+
+test('Lyric temperature verification rejects conflicting reports and changed target semantics', async () => {
+  for (const change of ['shape', 'contradiction', 'deadline', 'late validation']) {
+    const f = setup();
+    const context = { hass:f.hass, entity:ENTITY, preview:false };
+    const verified = { ...context, model:{ ready:true, temperatureKey:'single' } };
+    f.coordinator.updateContext(verified);
+    let allowed = true;
+    const result = f.request({ validate:() => ({ allowed }) });
+    f.coordinator.updateContext({ ...context, model:{ ready:false, checkingLyric:true, temperatureKey:'single' } });
+    f.hass.states[ENTITY] = state(21, 1);
+    f.coordinator.observe(f.hass.states[ENTITY]);
+    if (change === 'contradiction') f.coordinator.observe(state(20, 1));
+    if (change === 'shape') verified.model.temperatureKey = 'range';
+    if (change === 'deadline') f.timeout();
+    f.coordinator.updateContext(verified);
+    if (change === 'late validation') allowed = false;
+    f.transport.resolve();
+    await tick();
+    assert.equal((await result).phase, 'uncertain', change);
     assert.equal(f.calls.length, 1);
   }
 });

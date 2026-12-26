@@ -23,17 +23,25 @@ class FoundationTargetTests(unittest.TestCase):
 
     def test_distribution_pins_match_promoted_candidate_manifest(self):
         """Bind main pins to the separately reviewed immutable candidate record."""
-        data = (ROOT / "tests/fixtures/v1.0.2/manifest.json").read_bytes()
+        data = (ROOT / "tests/fixtures/v1.0.3/manifest.json").read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(),
-            "d9555a71aa72f1ad40e890d437fe1276dbc00450d80096dbaec77ec407a0b382")
+            "3b53e44d17c99c5f244e5b7d16b882b847f05ead6ac4d2ef873159e7704225c6")
         manifest = json.loads(data)
-        self.assertEqual(manifest["version"], "1.0.2")
+        self.assertEqual(manifest["version"], "1.0.3")
         self.assertEqual(manifest["card_type"], "custom:thermal-intelligence-thermostat")
         self.assertEqual(manifest["editor_tag"], "thermal-intelligence-thermostat-editor")
-        self.assertEqual(manifest["source_commit"], "e5b3693982ebbf6b029ba7baa0c3648833744be9")
-        self.assertEqual(manifest["source_tree"], "943e2d7c8a8feb784a7dcfb3eb5040b1ccec7ecd")
+        self.assertEqual(manifest["source_commit"], "4ed090062138bdac05a0bd9044bad1385624fecb")
+        self.assertEqual(manifest["source_tree"], "535e3560683d4028c99cf92d5043e3164aae5fb0")
         self.assertEqual(foundation.DISTRIBUTION_HASHES,
             {f'dist/{item["path"]}': item["sha256"] for item in manifest["files"]})
+
+    def test_compatibility_guide_matches_the_protected_module(self):
+        guide = (ROOT / "docs/compatibility.md").read_text()
+        manifest = json.loads((ROOT / "tests/fixtures/v1.0.3/manifest.json").read_bytes())
+        module = next(item for item in manifest["files"] if item["path"] == "thermal-intelligence.js")
+        section = guide.split("## 1.0.3 package", 1)[1].split("\n## ", 1)[0]
+        self.assertIn(module["sha256"], section)
+        self.assertIn(f'{module["bytes"]:,}', section)
 
     def test_playwright_config_is_not_an_installable_root_module(self):
         """Only the named test configuration is exempt; shadow modules stay blocked."""

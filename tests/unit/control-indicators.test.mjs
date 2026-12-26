@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildModel } from '../../src/model/climate.js';
 import { normalizeConfig } from '../../src/model/config.js';
-import { autoStartStopSwitch } from '../../src/providers/vt-feature-link.js';
+import { autoStartStopSwitch, captureVTClimate } from '../../src/providers/vt-feature-link.js';
 import { compactHeader } from '../../src/cards/header-presentation.js';
 const entity='climate.example',now=Date.parse('2026-11-17T12:00:00Z');
 function fixture() {
@@ -139,4 +139,98 @@ test('required clear attributes reject missing, inherited or uncleared guards',(
   assert.equal(f.row('control:schedule_preset').value,'Boost');
   for(const value of [undefined,false,'error',0]) {source.attributes.storage=value;assert.equal(f.row('control:schedule_preset').status,'unknown');assert.equal(compactHeader(f.model()).find(r=>r.key==='control:summary').secondary,null);}
   source.attributes=Object.assign(Object.create({storage:null}),{mode:'Boost',pending:null});assert.equal(f.row('control:schedule_preset').status,'unknown');
+});
+
+test('plugin controls require the exact VT identity even when a historical switch ID is reused',()=>{
+  const anchor={entity_id:entity,platform:'versatile_thermostat',device_id:'device',unique_id:'room',config_entry_id:'room'};
+  const sw={entity_id:'switch.old_enable_auto_start_stop',platform:'vtherm_auto_start_stop',device_id:'device',
+    config_entry_id:'global',unique_id:'room_auto_start_stop_enable',translation_key:'auto_start_stop_enable'};
+  const legacy={...anchor,entity_id:'switch.old',unique_id:'Example_enable_auto_start_stop'};
+  for(const owner of ['global','dedicated']) {
+    assert.equal(autoStartStopSwitch([anchor,{...sw,config_entry_id:owner}],entity),sw.entity_id);
+  }
+  for(const change of [{platform:'template'},{device_id:'other'},{config_entry_id:null},{config_entry_id:'room'},
+    {unique_id:'other_auto_start_stop_enable'},{translation_key:'other'},{hidden_by:'user'},{disabled_by:'integration'},{entity_id:'light.other'}]) {
+    assert.equal(autoStartStopSwitch([anchor,{...sw,...change}],entity),null);
+  }
+  for(const extra of [legacy,{...sw,entity_id:'switch.duplicate'},{...anchor,entity_id:'climate.second'},
+    {...sw,platform:'template'},{...sw,entity_id:'switch.moved',device_id:'other'}]) {
+    assert.equal(autoStartStopSwitch([anchor,sw,extra],entity),null);
+  }
+  for(const change of [{platform:'generic_thermostat'},{unique_id:null},{config_entry_id:'other'},{disabled_by:'user'}]) {
+    assert.equal(autoStartStopSwitch([{...anchor,...change},sw],entity),null);
+  }
+});
+
+test('current HA display metadata can veto an older registry result',()=>{
+  const anchor={entity_id:entity,platform:'versatile_thermostat',device_id:'device',unique_id:'room',config_entry_id:'room'};
+  const sw={entity_id:'switch.feature',platform:'vtherm_auto_start_stop',device_id:'device',
+    config_entry_id:'plugin',unique_id:'room_auto_start_stop_enable',translation_key:'auto_start_stop_enable'};
+  const cached={entity_id:sw.entity_id,platform:sw.platform,device_id:sw.device_id,translation_key:sw.translation_key};
+  const resolve=entry=>autoStartStopSwitch([anchor,sw],entity,{[entity]:anchor,[sw.entity_id]:entry});
+  assert.equal(resolve(cached),sw.entity_id);
+  assert.equal(resolve(undefined),null);
+  for(const change of [{hidden:true},{translation_key:'other'},{platform:'template'},{device_id:'other'}]) {
+    assert.equal(resolve({...cached,...change}),null);
+  }
+  const legacy={...anchor,entity_id:'switch.legacy',unique_id:'Example_enable_auto_start_stop',translation_key:null};
+  assert.equal(autoStartStopSwitch([anchor,legacy],entity,{[entity]:anchor,[legacy.entity_id]:{...legacy,translation_key:undefined}}),legacy.entity_id);
+});
+
+test('absent plugin attributes leave saved observations unknown without changing ordinary controls',()=>{
+  const f=fixture();
+  delete f.attrs.is_auto_start_stop_configured;
+  delete f.attrs.auto_start_stop_manager;
+  f.config.telemetry=[{kind:'custom',entity:'binary_sensor.removed_failure',label:'Failure'}];
+  const saved=structuredClone(f.config);
+  assert.equal(f.row('vt:auto_start_stop').status,'unknown');
+  assert.equal(f.model().canSet,true);
+  assert.equal(f.model().telemetry.find(row=>row.source?.entity==='binary_sensor.removed_failure').status,'unavailable');
+  assert.deepEqual(f.config,saved);
+});
+
+test('VT feature navigation preserves registry and display evidence without retaining mutable rows',()=>{
+  const base={entity_id:entity,platform:'versatile_thermostat'};
+  const identity={...base,verifiedIds:{config_entry_id:'first',id:'original'},visibleIds:{device_id:'device'}};
+  const cache={[entity]:{...base,unique_id:'first'}};
+  const binding=captureVTClimate(entity,identity,cache);
+  cache[entity].unique_id='second';
+  identity.verifiedIds.id='replacement';
+  assert.equal(binding.display.unique_id,'first');
+  assert.deepEqual(binding.ids,{config_entry_id:'first',id:'original',device_id:'device',unique_id:'first'});
+  for (const change of [{device_id:'other'},{config_entry_id:'other'},{hidden:true},{platform:'template'}]) {
+    assert.equal(captureVTClimate(entity,identity,{[entity]:{...base,...change}}),null);
+  }
+  assert.equal(captureVTClimate(entity,identity,{}),null);
+  assert.equal(captureVTClimate(entity,{...base,verifiedIds:{device_id:'device'}},undefined),null);
+});
+
+test('both VT switch types need a shared thermostat identifier and no conflicting identifiers',()=>{
+  const anchor={entity_id:entity,platform:'versatile_thermostat',device_id:'device',unique_id:'room',config_entry_id:'room'};
+  for (const sw of [
+    {...anchor,entity_id:'switch.legacy',unique_id:'Example_enable_auto_start_stop'},
+    {entity_id:'switch.feature',device_id:'device',platform:'vtherm_auto_start_stop',config_entry_id:'global',
+      unique_id:'room_auto_start_stop_enable',translation_key:'auto_start_stop_enable'},
+  ]) {
+    const resolve=(ids,row=anchor)=>autoStartStopSwitch([row,sw],entity,undefined,null,ids);
+    assert.equal(resolve({id:'one',config_entry_id:'room'}),sw.entity_id);
+    assert.equal(resolve({id:'one'}),null);
+    assert.equal(resolve({id:'one',unique_id:'room'},{...anchor,id:'two'}),null);
+    assert.equal(resolve({device_id:'device',config_entry_id:'other'}),null);
+    assert.equal(resolve({device_id:'another',config_entry_id:'room'}),null);
+  }
+});
+
+test('an omitted platform needs verified VT evidence and still checks every supplied identifier',()=>{
+  const display={entity_id:entity,config_entry_id:'entry',device_id:'device'};
+  const proof={entity_id:entity,platform:'versatile_thermostat',registryRead:true,
+    verifiedIds:{config_entry_id:'entry',device_id:'device',id:'row'}};
+  const capture=(identity,row=display)=>captureVTClimate(entity,identity,{[entity]:row});
+  assert.deepEqual(capture(proof).ids,proof.verifiedIds);
+  for(const identity of [null,{...proof,platform:'template'},{...proof,entity_id:'climate.other'},
+      {...proof,verifiedIds:{device_id:'device'}}])assert.equal(capture(identity),null);
+  for(const change of [{platform:null},{platform:undefined},{platform:''},{platform:'template'},
+      {config_entry_id:'other'},{id:'other'},{device_id:'other'},{hidden:true},{disabled_by:'user'}]){
+    assert.equal(capture(proof,{...display,...change}),null);
+  }
 });

@@ -14,6 +14,10 @@ button[aria-pressed=true] { border-color:#99dbbf; box-shadow:inset 0 0 0 1px #99
 [aria-pressed=true]>.selection-mark { visibility:visible; }
 .request-feedback { padding:8px 10px;border:1px solid #7eabd057;border-radius:9px;background:#15283a; }
 .request-feedback[data-phase=uncertain],.request-feedback[data-phase=failed] { border-color:#dcb07b; }
+.summary-space.retry-spacing { height:24px; }
+.range-retry { display:grid;gap:8px;justify-items:center;text-align:center;font-size:14px;line-height:1.4;overflow-wrap:anywhere; }
+.range-retry button { min-height:44px;padding:8px 14px; }
+.range-retry button[aria-disabled=true] { cursor:wait;opacity:.75; }
 @media(prefers-reduced-motion:reduce) { button { transition:none!important; } }
 `;
 

@@ -6,7 +6,7 @@ Start with one room and a `climate.*` entity. Thermal Intelligence works with a 
 
 If your existing card uses a `water_heater.*` entity, keep it. Thermal Intelligence requires a climate entity.
 
-In v1.0.2, choose **Thermal Intelligence Thermostat** in the card picker. [Installation guide](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace)
+In v1.0.3, choose **Thermal Intelligence Thermostat** in the card picker. [Installation guide](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace)
 
 ## Get a working dial
 

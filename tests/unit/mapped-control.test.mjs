@@ -78,6 +78,65 @@ test('eligibility allows Off without temperature data, but refuses VT, unregiste
   for(const change of [{preview:true},{attached:false},{knownVT:true}]) assert.equal(mappedCapability({config:s.c,hass:s.hass,proof:s.p,model:s.model,preview:false,attached:true,...change}).allowed,false);
 });
 
+test('a verified Lyric switch mapping alone cannot authorise dispatch on a configured Standard card', async () => {
+  const s = setup();
+  s.c.adapter = 'standard';
+  s.model.provider.status = 'configured';
+  s.p.anchor.platform = 'lyric';
+  s.update();
+  assert.equal(s.cap().reported, 'off');
+  assert.equal(s.cap().observationOnly, false);
+  const request = s.request();
+  assert.deepEqual(s.calls, []);
+  assert.equal((await request).phase, 'failed');
+});
+
+test('only a separately verified non-Lyric Standard pair can remain eligible on a climate timeout', () => {
+  const { c:config, hass, p:proof, model } = setup();
+  model.ready = false;
+  model.provider = { kind:'unknown', status:'invalid' };
+  const eligible = overrides => mappedCapability({ config, hass, proof, model, preview:false, attached:true,
+    timeoutOnly:true, ...overrides }).allowed;
+  assert.equal(eligible(), false); // Auto still requires a verified thermostat.
+  config.adapter = 'standard';
+  assert.equal(eligible(), true);
+  for (const restriction of [{ timeoutOnly:false }, { knownVT:true }, { requiresThermostat:true }, { preview:true },
+    { attached:false }, { proof:null }, { model:{ ...model, available:false } }]) {
+    assert.equal(eligible(restriction), false);
+  }
+  for (const platform of ['lyric', 'versatile_thermostat']) {
+    proof.anchor.platform = platform;
+    assert.equal(eligible(), false);
+  }
+  proof.anchor.platform = 'honeywell';
+  delete hass.services.switch.turn_off;
+  assert.equal(eligible(), false);
+});
+
+test('a replacement mapped provider cannot inherit permission or feedback from pending Lyric verification', () => {
+  const s = setup();
+  const pending = mappedCapability({ config:s.c, hass:s.hass, proof:s.p, model:s.model,
+    preview:false, attached:true, requiresThermostat:true, checkingTargets:true });
+  assert.equal(pending.allowed, false);
+  assert.equal(pending.observationOnly, false);
+  assert.equal(s.cap().allowed, true);
+});
+
+test('a Lyric recheck allows only observation of the same eligible switch', () => {
+  const s = setup();
+  s.p.anchor.platform = 'lyric';
+  const check = options => mappedCapability({ config:s.c, hass:s.hass, proof:s.p, model:s.model,
+    preview:false, attached:true, ...options });
+  const verified = check({ thermostatVerified:true });
+  assert.equal(verified.allowed, true);
+  const pending = check({ checkingTargets:true });
+  assert.equal(pending.allowed, false);
+  assert.equal(pending.observationOnly, true);
+  assert.equal(pending.identityKey, verified.identityKey);
+  s.hass.states[target].state = 'unavailable';
+  assert.equal(check({ checkingTargets:true }).observationOnly, false);
+});
+
 test('mapped requests dispatch exactly one switch entity and tolerate Honeywell mode effects in either state/ack order', async () => {
   for(const on of [true,false]) for(const stateFirst of [true,false]) {
     const s=setup();s.hass.states[target]=switchState(!on);s.update();const result=s.request({on});
@@ -87,6 +146,18 @@ test('mapped requests dispatch exactly one switch entity and tolerate Honeywell 
     if(!stateFirst){assert.equal(s.coordinator.status.phase,'accepted');s.observe(on,1);}
     assert.equal((await result).phase,'observed');assert.equal(s.coordinator.status.target,target);assert.equal(s.calls.length,1);
   }
+});
+
+test('a late switch acknowledgement cannot confirm an earlier report while the timer is delayed', async t => {
+  let now = 1000;
+  t.mock.method(Date, 'now', () => now);
+  const s = setup();
+  const pending = s.request();
+  s.observe(true, 1);
+  now += 10001;
+  s.resolve();
+  assert.equal((await pending).phase, 'uncertain');
+  assert.equal(s.calls.length, 1);
 });
 
 test('switch observation requires a valid dispatch baseline and strictly newer mapped last_updated, never climate or last_changed', async () => {
@@ -193,6 +264,29 @@ test('registry proof subscribes before reads, invalidates current-session change
   assert.equal(held.length,2);
   h.connected=false;r.sync(h,config(),true);for(const resolve of held)resolve();await tick();assert.notEqual(r.proof.status,'verified');assert.equal(unsubscribed.length,1);
   r.stop();
+});
+
+test('a failed switch read preserves a later thermostat reply only for the same registry generation', async () => {
+  const replies = [];
+  const hass = { connected:true, user:{ id:'example' }, connection:{ socket:{}, subscribeEvents:async () => () => {} },
+    callWS: async ({ entity_id }) => {
+      if (entity_id === target) throw Error('No switch');
+      return new Promise(resolve => replies.push(resolve));
+    } };
+  const registry = new MappedRegistry(() => {});
+  registry.sync(hass, config(), true);
+  await tick();
+  hass.connection.socket = {};
+  registry.sync(hass, config(), true);
+  await tick();
+  replies[0]({ entity_id:anchor, platform:'versatile_thermostat' });
+  await tick();
+  assert.equal(registry.proof.anchor, undefined);
+  replies[1]({ entity_id:anchor, platform:'lyric' });
+  await tick();
+  assert.equal(registry.proof.anchor.platform, 'lyric');
+  assert.equal(registry.proof.status, 'unavailable');
+  registry.stop();
 });
 
 test('registry subscription failure or missing registration cannot authorize the optional row', async () => {
@@ -304,4 +398,43 @@ test('mapping snapshots retain inert future data without invoking nested getters
   assert.equal(Object.getOwnPropertyDescriptor(saved.mapped_controls.extra,'future').get,
     Object.getOwnPropertyDescriptor(raw.mapped_controls.extra,'future').get);
   assert.equal(reads,0);
+});
+
+test('climate retirement preserves switch confirmation until the mapping changes', async () => {
+  const s = setup();
+  const result = s.request();
+  s.coordinator.cancel('Provider changed', { kind: 'climate' });
+  s.resolve();
+  s.observe(true, 1);
+  assert.equal((await result).phase, 'observed');
+  s.coordinator.cancel('Provider changed', { kind: 'climate' });
+  assert.equal(s.coordinator.presentationStatus.phase, 'observed');
+  s.p.generation++;
+  s.update();
+  assert.equal(s.coordinator.presentationStatus.phase, 'idle');
+  assert.equal(s.calls.length, 1);
+});
+
+test('a switch observation during target verification cannot authorise a new dispatch', async () => {
+  const s = setup();
+  const pause = () => s.coordinator.updateContext({
+    hass: s.hass, entity: anchor, preview: false, contextKey: 1,
+    model: { ready: false, mapped: { ...s.cap(), allowed: false, observationOnly: true } },
+  });
+  const result = s.request();
+  pause();
+  s.resolve();
+  s.observe(true, 1);
+  assert.equal((await result).phase, 'observed');
+  assert.equal((await s.request({ on: false })).phase, 'failed');
+  assert.equal(s.calls.length, 1);
+
+  const before = setup();
+  const attempt = before.request({ validate: () => {
+    before.coordinator.updateContext({ hass: before.hass, entity: anchor, preview: false, contextKey: 1,
+      model: { ready: false, mapped: { ...before.cap(), allowed: false, observationOnly: true } } });
+    return { allowed: true };
+  } });
+  assert.equal((await attempt).phase, 'failed');
+  assert.equal(before.calls.length, 0);
 });

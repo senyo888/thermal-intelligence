@@ -1,6 +1,26 @@
 # Changelog
 
+## 1.0.3
+
+[VT 13 and Honeywell Lyric](docs/v1.0.3.md) · [Update and rollback](docs/migration.md#updating-to-v103)
+
+- Open the correct Auto Start/Stop switch for VT 13 while retaining support for the built-in VT switch.
+- Show both Honeywell Lyric changeover targets in Heat and Cool. Adjust a pair in Heat & cool.
+- Cancel unfinished adjustments after a mode or preset change. Keep earlier requests separate from later reports.
+- Recheck thermostat and switch identities after changes. A stale confirmation cannot operate a replacement.
+
 <a id="unreleased"></a>
+
+## 1.0.3-rc.1 — Unreleased
+
+RC1 carries forward the VT compatibility fixes from Beta 1. The picker shows **Thermal Intelligence Thermostat · RC**. Existing cards keep their saved settings. [Compatibility and rollback](docs/migration.md#103-rc1-compatibility-unreleased)
+
+## 1.0.3-beta.1 — Unreleased
+
+- Show both [Honeywell Lyric targets](docs/card-configuration.md#honeywell-lyric) during automatic changeover when Heat or Cool reports a range. The range is read-only in those modes.
+- Open Home Assistant’s native Auto Start/Stop controls for a verified VT plugin switch. Built-in VT switches remain supported. [VT 13 migration guidance](docs/card-configuration.md#before-moving-to-vt-13-alpha)
+- Cancel unfinished temperature adjustments when the mode or preset changes. A matching value after a mode change can no longer confirm an earlier temperature or preset request.
+- Clarify how [Fan Only and Dry](docs/command-contract.md#mode-changes-in-development) can retain a target while the provider withholds a temperature command from the equipment.
 
 ## 1.0.2 — 10 December 2026
 

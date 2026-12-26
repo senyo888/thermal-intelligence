@@ -1,5 +1,34 @@
 # Compatibility
 
+## 1.0.3 package
+
+[v1.0.3 release notes](v1.0.3.md) · [Update and rollback](migration.md#updating-to-v103) · [Latest published files](https://github.com/senyo888/thermal-intelligence/releases/latest)
+
+The tested v1.0.3 standalone module is 318,482 bytes with SHA-256 `b8b9c85e7c32a99b35a9fee67ff09ca491f9515226de667e6105dd1b22275568`. The [GPL licence](../LICENSE) is 34,674 bytes with SHA-256 `fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0`. Compare both files with the manifest for the version you installed. If v1.0.3 is unavailable, use the [v1.0.2 checksums](#102-package) for v1.0.2. Each manifest records the source revision used to build those files. Isolated checks on 26 December 2026 covered the card and its providers. Provider migration and plugin checks also ran independently of the card.
+
+| Configuration | Observation |
+| --- | --- |
+| Home Assistant Core 2026.12.3, standard thermostat without VT | The generic thermostat accepted a 21.5°C target. Saved card settings and the earlier standalone alias loaded in both browsers. |
+| Standard range thermostat, simulated registry | After a successful initial check, **Retry verification** recovered from three failed subscriptions or three failed identity checks. The retry remained available when the same integration name returned. With an active listener, the card made one new registry read. No retry sent a thermostat command. |
+| VT 11.0.1 and 12.1.1 | In Fan Only and Dry, VT forwarded the stored setpoint and its subsequent adjustment to the simulated equipment. |
+| VT 13.0.0-alpha1 and 13.0.0 | VT retained the change from 24°C to 24.1°C without sending equipment temperature commands in Fan Only or Dry. It still sent mode commands. Returning to Heat or Cool resumed regulation. |
+| VT Dashboard 0.5.0-beta1 and 0.5.2 | TI uses the thermostat’s advertised capabilities and readiness independently of Dashboard configuration restrictions. VT 11 and VT 13 alpha were paired with Dashboard 0.5.0-beta1. VT 12 and VT 13 stable used Dashboard 0.5.2. |
+| VT plugins | Checks included Auto Start/Stop 1.1.0, Follow Device Changes 0.1.4 and Auto Fan Extended 1.2.0. Missing, renamed and unavailable sources were exercised for the card’s optional readings and shortcuts. With Heating Failure Detection 1.1.0, the sensor became unavailable after reload on both VT 12.1.1 and 13.0.0. Check the source before relying on its reading. |
+| Honeywell Lyric, Core 2026.12.3, aiolyric 2.2.1 | The Core service and Lyric handlers used simulated LCC and TCC devices in Celsius and Fahrenheit. Single edits and Heat & cool pairs reached the expected handler. Heat and Cool changeover ranges remained read-only. |
+| Marketplace on Core 2026.12.3 and HACS 2.0.5 on Core 2026.10.4 | Local release fixtures exercised fresh installation, update from v1.0.2 and rollback with the original resource ID. Standalone module loads were checked separately. |
+
+All 64 deliberate card requests in the VT scenarios went to the selected climate entity. The provider chose the underlying setpoint. A stored target, reported activity or valve position does not establish physical heat delivery. Live installer selection, real Lyric devices and full backup restoration were outside these checks.
+
+### Display and browser limits
+
+Without a valve mapping, the activity label can read **Off** while Heat is selected. Check the selected mode separately. Chromium 161 and WebKit 27.2 covered the new thermostat and switch cases. WebKit did not consistently restore focus after pointer activation of the device indicator, copy action or lock dialog. Keyboard activation passed. Taps selected adjacent humidity sliders, but the Chromium drag driver cannot verify native WebKit touch dragging. The same limitations were observed on v1.0.2.
+
+<a id="honeywell-lyric-in-development"></a>
+
+### Honeywell Lyric
+
+The [Core Lyric integration](https://github.com/home-assistant/core/blob/88cf139e2cae5a6b00e7c4ee747b0cf28178b572/homeassistant/components/lyric/climate.py#L226-L289) can report a pair of targets with no single target in Heat or Cool. The earlier v1.0.2 card shows the target as unavailable in this case. [Lyric controls in v1.0.3](card-configuration.md#honeywell-lyric)
+
 <a id="prepared-v102-candidate"></a>
 
 ## 1.0.2 package
@@ -11,6 +40,8 @@
 | [LICENSE](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.2/LICENSE) | 34,674 | `fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0` |
 | [manifest.json](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.2/manifest.json) | 1,436 | `66637eda195785db9fe83f9e18fc2526cd6677201ab5f7299e524ab1c583bb22` |
 | [thermal-intelligence.js](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.2/thermal-intelligence.js) | 285,817 | `621056bebf2e52bf7f8d34061305961b9f018713548c3da040cbe6526d10d758` |
+
+The [HACS Dashboard validation](https://github.com/senyo888/thermal-intelligence/actions/runs/48642853277) passed on the v1.0.2 release commit. It checked plugin packaging. Live installation and recovery are separate tests.
 
 The v1.0.2 release module is 285,817 bytes with SHA-256 `621056bebf2e52bf7f8d34061305961b9f018713548c3da040cbe6526d10d758`. Its package and card-registration version are 1.0.2. It adds recovery after a failed Follow registry subscription, retains hidden but enabled Follow sources, removes absent legacy source attribution and prevents stale editor input from moving to a surviving status-panel row. Failed cleanup of a retired subscription cannot restore its evidence or produce an unhandled rejection.
 
