@@ -186,6 +186,8 @@ Identity lookup is tied to the active connection, socket and user session. A ses
 
 Where cached evidence is eligible, matching frontend registry metadata can restore controls after a failed lookup. Otherwise, later Home Assistant updates normally allow two more reads after delays of one and two seconds. There is no background retry loop. After a third failure, a [corrected VT identity](provider-contracts.md#vt-registry-correction) can justify one final check if the dashboard corrects the conflicting fields and a fresh mapping lookup confirms the replacement. TI never sends a thermostat command during recovery.
 
+For a standard thermostat that offers only a temperature range, TI may also need to listen for registry changes when the dashboard omits the integration name. If three attempts to start that listener fail, choose **Retry verification** on the card. Each click tries once. Controls stay paused until the listener starts and Home Assistant verifies the thermostat again. You can also reconnect the dashboard.
+
 VT requires literal boolean `is_ready: true`. Unknown readiness, initialization in progress, applicable user locking, an unavailable climate entity or a disconnected session disables dependent controls. The model does not relax these restrictions to make a control appear usable.
 
 The dial and target controls follow Home Assistant’s configured temperature unit (`°F` or `°C`). To use Fahrenheit, choose US customary in Home Assistant’s regional settings or set its temperature unit to Fahrenheit while keeping metric units elsewhere. An independent outside reading keeps its reported unit. [Home Assistant units and overrides](https://www.home-assistant.io/integrations/homeassistant/)
