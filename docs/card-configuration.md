@@ -2,7 +2,7 @@
 
 Since v1.0.2, the card supports [status panels and Versatile Thermostat v12 Follow observations](status-panels.md).
 
-This reference covers the [v1.0.3 Thermostat card](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.3). For a guided first room, follow the [settings walkthrough](wiki/Configuration.md). If your picker shows **· RC** or **· Beta**, check the installed version before choosing an [earlier version’s guide](migration.md).
+This reference covers the [v1.0.3 Thermostat card](https://github.com/senyo888/thermal-intelligence/blob/main/docs/v1.0.3.md). For a guided first room, follow the [settings walkthrough](wiki/Configuration.md). If your picker shows **· RC** or **· Beta**, check the installed version before choosing an [earlier version’s guide](migration.md).
 
 ## What you need
 
@@ -91,7 +91,7 @@ Tapping a displayed VT icon opens its current observation and available provider
 
 ### Before moving to VT 13
 
-Upgrading from VT 12 to [VT 13.0.0](https://github.com/jmcollin78/versatile_thermostat/releases/tag/13.0.0) removes the old Auto Start/Stop, heating failure and Auto Fan settings. This migration also applies to [13.0.0-alpha1](https://github.com/jmcollin78/versatile_thermostat/releases/tag/13.0.0-alpha1). Keep a backup of the provider configuration and record the options you use. Check each optional plugin and any mapped sensors after migration. A missing Auto Start/Stop report leaves the reading **Unknown**. A removed sensor can leave its saved mapping **Unavailable**. TI keeps your mappings and does not install plugins or change provider settings.
+Upgrading from VT 12 to [VT 13.0.0](https://github.com/jmcollin78/versatile_thermostat/releases/tag/13.0.0) removes the old Auto Start/Stop, heating failure and Auto Fan settings. This migration also applies to [13.0.0-alpha1](https://github.com/jmcollin78/versatile_thermostat/releases/tag/13.0.0-alpha1). Keep a backup of the provider configuration and record the options you use. Check each optional plugin and any mapped sensors after migration. A missing Auto Start/Stop report leaves the reading **Unknown**. If Home Assistant cannot confirm the same thermostat throughout a switch lookup, the shortcut stays closed. Check Auto Start/Stop in the VT device settings instead. A removed sensor can leave its saved mapping **Unavailable**. TI keeps your mappings and does not install plugins or change provider settings.
 
 The [VT Dashboard 0.5.0-beta1](https://github.com/bontiv/vtherm_dashboard/releases/tag/v0.5.0-beta1) configuration editor treats VT 11 and 12 as read-only. That restriction applies to Dashboard configuration editing. TI uses the selected climate entity's capabilities and readiness. See [native switch identity](provider-contracts.md#additional-vt-observations-and-native-controls) for the differences between v1.0.2 and the [v1.0.3](migration.md#updating-to-v103).
 

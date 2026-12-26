@@ -1,6 +1,8 @@
 # Update and rollback
 
-For Thermal Intelligence v1.0.3, update the **existing standalone card**. Keep its saved configuration and a single JavaScript module registration. New cards use **Thermal Intelligence Thermostat** in the picker and `custom:thermal-intelligence-thermostat` in YAML.
+Check the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest) before updating. If v1.0.3 or its files are unavailable, keep your existing installation.
+
+Update the **existing standalone card**. Keep its saved configuration and a single JavaScript module registration. New cards use **Thermal Intelligence Thermostat** in the picker and `custom:thermal-intelligence-thermostat` in YAML.
 
 <a id="update-an-existing-trial-card"></a>
 
@@ -13,7 +15,7 @@ Save a backup, then update the existing entry in the installer that owns it. On 
 ## Manual installation
 
 1. Retain the current module, resource URL and matching card configuration for recovery.
-2. Download the [v1.0.3 module](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.3/thermal-intelligence.js) and check the [published SHA-256](compatibility.md#103-package).
+2. Download `thermal-intelligence.js`, `LICENSE` and `manifest.json` together from the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). Check the module’s SHA-256 against that manifest. [v1.0.3 checksums](compatibility.md#103-package)
 3. Save it with a versioned filename and update the existing standalone resource URL. Keep separately owned legacy and unrelated resources.
 4. Open a fresh tab, check the selected thermostat and its readings, then reopen the visual editor to check the configuration. A frontend module update alone does not require a Home Assistant Core restart.
 

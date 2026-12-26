@@ -6,9 +6,9 @@
 
 ## Start here
 
-Search for **Thermal Intelligence** by **senyo888** in the Dashboard catalogue. [Install the card through Marketplace](https://senyo888.github.io/thermal-intelligence/install/) and select [v1.0.3](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.3). Then choose **Thermal Intelligence Thermostat** in the card picker. [HACS on older Home Assistant systems](https://github.com/senyo888/thermal-intelligence/wiki/HACS-custom-repository)
+Search for **Thermal Intelligence** by **senyo888** in the Dashboard catalogue. [Install the card through Marketplace](https://senyo888.github.io/thermal-intelligence/install/) and select the version shown on the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). Then choose **Thermal Intelligence Thermostat** in the card picker. [HACS on older Home Assistant systems](https://github.com/senyo888/thermal-intelligence/wiki/HACS-custom-repository)
 
-**Updating an existing installation?** Update the existing Marketplace or HACS entry to **v1.0.3**, then reopen your saved dashboard in a fresh tab. [Release notes](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.3) · [Update and rollback](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md)
+**Updating an existing installation?** If v1.0.3 is unavailable in the published releases or your installer, keep your current card. Once both list the release, update the existing Marketplace or HACS entry and reopen your saved dashboard in a fresh tab. [Release notes](https://github.com/senyo888/thermal-intelligence/releases/latest) · [Update and rollback](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md)
 
 **New in v1.0.3** · Open VT 13 Auto Start/Stop controls from the card. See both Lyric targets during automatic changeover. [Check your thermostat and settings](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md#updating-to-v103).
 

@@ -7,6 +7,8 @@ import sys
 import unittest
 from pathlib import Path
 
+import mistune
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from build_site import Links, SITE, guide_metadata, public_file, render_guides, validate_links
 
@@ -47,6 +49,37 @@ class SiteLinkTests(unittest.TestCase):
         guide.feed('<h1 id="install">Installation</h1>')
         guide.urls.add(url)
         validate_links({SITE: home, SITE + "install/": guide}, ["styles.css", "index.html"])
+
+    def test_install_paths_work_before_the_next_tag_exists(self):
+        releases = "https://github.com/senyo888/thermal-intelligence/releases/"
+        version = json.loads(public_file("package.json").read_text())["version"].split("-")[0]
+        pages = {"homepage": public_file("site/index.html").read_text(), "install": render_guides()["install/"]}
+        for source in ("README.md", "SECURITY.md", "docs/marketplace.md", "docs/hacs.md", "docs/migration.md",
+                       "docs/wiki/Home.md", "docs/wiki/Installing-with-Marketplace.md",
+                       "docs/wiki/HACS-custom-repository.md"):
+            pages[source] = mistune.html(public_file(source).read_text())
+        for name, html in pages.items():
+            with self.subTest(page=name):
+                links = Links()
+                links.feed(html)
+                self.assertIn(releases + "latest", links.urls)
+                unpublished = (releases + "tag/v" + version, releases + "download/v" + version + "/")
+                self.assertFalse([url for url in links.urls if url.startswith(unpublished)])
+
+    def test_pinned_guides_cannot_link_back_to_an_older_release_draft(self):
+        # The guide revision precedes the note pinning it. A relative link
+        # there would reopen the previous draft and its superseded checksum.
+        version = json.loads(public_file("package.json").read_text())["version"].split("-")[0]
+        note = f"v{version}.md"
+        canonical = "https://github.com/senyo888/thermal-intelligence/blob/main/docs/" + note
+        for source in ("README.md", "ARCHITECTURE.md", "CHANGELOG.md", "docs/compatibility.md",
+                       "docs/card-configuration.md", "docs/marketplace.md", "docs/migration.md"):
+            with self.subTest(guide=source):
+                links = Links()
+                links.feed(mistune.html(public_file(source).read_text()))
+                for url in links.urls:
+                    if url.partition("#")[0].endswith(note):
+                        self.assertEqual(url.partition("#")[0], canonical)
 
     def test_queries_preserve_destination_checks(self):
         self.check_link("../styles.css?v=1")

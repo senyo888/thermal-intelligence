@@ -1,6 +1,8 @@
 # Install with Home Assistant Marketplace
 
-Thermal Intelligence v1.0.3 is a **Dashboard** card. On Home Assistant 2026.11 or later, open **Settings → Marketplace** and search for **Thermal Intelligence** by **senyo888**. On an older system with HACS, use the [HACS guide](hacs.md).
+Thermal Intelligence is a **Dashboard** card. On Home Assistant 2026.11 or later, open **Settings → Marketplace** and search for **Thermal Intelligence** by **senyo888**. On an older system with HACS, use the [HACS guide](hacs.md).
+
+Choose the version shown on the [latest published release](https://github.com/senyo888/thermal-intelligence/releases/latest). If v1.0.3 is missing from the release page or the installer, keep your current card or use the published version for a new installation.
 
 Already have a Marketplace-managed card? Update its existing entry, then reopen your saved dashboard in a fresh tab. If you added the standalone JavaScript module manually, complete the resource transition below before opening the dashboard. [Update and rollback](migration.md)
 
@@ -17,7 +19,7 @@ Create a fresh backup, export it and verify the downloaded archive. Retain your 
 ## Find the card and select a version
 
 1. Open the **Dashboard** listing by **senyo888** in Marketplace. Connect GitHub through Home Assistant if prompted.
-2. Choose **Install** and confirm **v1.0.3**. If the version is missing, refresh the listing and check the [published release](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.3).
+2. Choose **Install** and confirm that the version matches the published release. If the catalogue is behind, wait for the listing to update.
 3. Check that the standalone module uses the installer URL. For storage-managed resources, keep the registration Marketplace creates or updates in place. For YAML-managed resources, update the existing standalone entry to the installer URL or add it once as a JavaScript module. Remove an old manual registration only if it remains as a separate duplicate. Confirm the installer URL is registered once and preserve separate legacy TI and unrelated resources. If Home Assistant reports that the new `www` directory requires a restart, plan that separately.
 4. Open a fresh dashboard tab on each affected client, including any that reloaded during installation. Choose **Edit dashboard → Add card → Thermal Intelligence Thermostat**, select the room’s thermostat and save. [Set up your first room](wiki/Configuration.md)
 
