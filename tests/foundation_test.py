@@ -25,15 +25,23 @@ class FoundationTargetTests(unittest.TestCase):
         """Bind main pins to the separately reviewed immutable candidate record."""
         data = (ROOT / "tests/fixtures/v1.0.3/manifest.json").read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(),
-            "7d04a7f2992dc8303b5b319066c2cb9f3bc509c58f6cf9386a78da36a9970cfb")
+            "85793becee3342fe7d54ede7f0e7353dde510d848bbec6130a73bc18f9793744")
         manifest = json.loads(data)
         self.assertEqual(manifest["version"], "1.0.3")
         self.assertEqual(manifest["card_type"], "custom:thermal-intelligence-thermostat")
         self.assertEqual(manifest["editor_tag"], "thermal-intelligence-thermostat-editor")
-        self.assertEqual(manifest["source_commit"], "629cb8b2bb9c70ea539f6ae357c785c62934d9e4")
-        self.assertEqual(manifest["source_tree"], "b721443e86f0e2dafaf4d64dc2218e3587e19cba")
+        self.assertEqual(manifest["source_commit"], "7156aaf408c2df182fad6acb5b019ca76403cedd")
+        self.assertEqual(manifest["source_tree"], "b0d03ac27aa5b26c2c948bd3a631f7338d431169")
         self.assertEqual(foundation.DISTRIBUTION_HASHES,
             {f'dist/{item["path"]}': item["sha256"] for item in manifest["files"]})
+
+    def test_compatibility_guide_matches_the_protected_module(self):
+        guide = (ROOT / "docs/compatibility.md").read_text()
+        manifest = json.loads((ROOT / "tests/fixtures/v1.0.3/manifest.json").read_bytes())
+        module = next(item for item in manifest["files"] if item["path"] == "thermal-intelligence.js")
+        section = guide.split("## 1.0.3 package", 1)[1].split("\n## ", 1)[0]
+        self.assertIn(module["sha256"], section)
+        self.assertIn(f'{module["bytes"]:,}', section)
 
     def test_playwright_config_is_not_an_installable_root_module(self):
         """Only the named test configuration is exempt; shadow modules stay blocked."""
