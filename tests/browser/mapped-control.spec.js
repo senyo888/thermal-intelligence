@@ -940,6 +940,232 @@ async function pendingRangeListener(page, on = false) {
   await page.evaluate(() => document.querySelector('#cards').append(fixture.cards[0]));
 }
 
+async function exhaustedMappedRange(page) {
+  await pendingRangeListener(page, false);
+  await page.evaluate(() => window.pendingReads[1].resolve({ ...fixture.registry[fixture.config.entity] }));
+  await expect.poll(() => page.evaluate(() => fixture.cards[0]._mappedRegistry.proof.status)).toBe('verified');
+  await page.evaluate(() => window.activate());
+  for (let read = 3; read <= 5; read++) {
+    await page.evaluate(n => window.pendingReads[n].reject(Error('offline')), read);
+    await page.clock.fastForward(5000);
+    await page.evaluate(() => fixture.refresh());
+  }
+  const retry = card(page).getByRole('button', { name: 'Retry verification' });
+  await expect(retry).toBeEnabled();
+  return retry;
+}
+
+for (const conflict of ['registry ID', 'provider']) {
+  test(`range verification retry keeps the read budget exhausted on a mapped ${conflict} conflict`, async ({ page }) => {
+    const retry = await exhaustedMappedRange(page);
+    await retry.click();
+    await page.evaluate(conflict => {
+      const entry = { ...fixture.registry[fixture.config.entity] };
+      if (conflict === 'provider') entry.platform = 'lyric';
+      else entry.id = 'other-thermostat';
+      window.pendingReads[6].resolve(entry);
+    }, conflict);
+    await page.clock.fastForward(30000);
+    await page.evaluate(() => { for (let i = 0; i < 5; i++) fixture.refresh(); });
+    expect(await page.evaluate(() => window.reads)).toBe(6);
+    await expect(button(page)).toBeDisabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    await retry.click();
+    await page.evaluate(() => window.pendingReads[7].resolve({ ...fixture.registry[fixture.config.entity] }));
+    await expect(button(page)).toBeEnabled();
+    await expect(retry).toHaveCount(0);
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(true);
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const changed of ['id', 'device_id']) {
+  test(`range verification retry blocks a ready VT with a conflicting mapped ${changed}`, async ({ page }) => {
+    const retry = await exhaustedMappedRange(page);
+    await retry.click();
+    await page.evaluate(changed => {
+      const id = fixture.config.entity;
+      Object.assign(fixture.hass.states[id].attributes, { is_ready: true, is_lock_configured: false });
+      window.pendingReads[6].resolve({ ...fixture.registry[id], platform: 'versatile_thermostat', [changed]: 'replacement' });
+    }, changed);
+    await page.clock.fastForward(5000);
+    await page.evaluate(() => {
+      fixture.refresh();
+      fixture.cards[0]._temperature(19.5, 'target_temp_low');
+    });
+    expect(await calls(page)).toEqual([]);
+    await expect(button(page)).toBeDisabled();
+    await expect(retry).toHaveCount(0);
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    expect(await page.evaluate(() => window.reads)).toBe(6);
+  });
+}
+
+for (const order of ['mapped first', 'direct first', 'no mapped reply', 'late match', 'first retry']) {
+  test(`range verification retry stays bounded during a switch refresh (${order})`, async ({ page }) => {
+    const retry = await exhaustedMappedRange(page);
+    const conflict = async n => page.evaluate(n => window.pendingReads[n].resolve({
+      ...fixture.registry[fixture.config.entity], id: 'replacement',
+    }), n);
+    const match = async n => page.evaluate(n => window.pendingReads[n].resolve({ ...fixture.registry[fixture.config.entity] }), n);
+    const mapped = order === 'first retry' ? 6 : 7;
+    if (mapped === 7) {
+      await retry.click();
+      await conflict(6);
+      await expect(retry).toBeEnabled();
+    }
+    await page.evaluate(() => {
+      for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+    });
+    if (order === 'mapped first') await match(mapped);
+    await retry.click();
+    if (order === 'late match') await match(mapped + 1);
+    else await conflict(mapped + 1);
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    if (!['mapped first', 'no mapped reply'].includes(order)) await match(mapped);
+    for (let i = 0; i < 3; i++) {
+      await page.clock.fastForward(5000);
+      await page.evaluate(() => fixture.refresh());
+    }
+    expect(await page.evaluate(() => window.reads)).toBe(mapped + 1);
+    await expect(retry).toBeEnabled();
+    await expect(button(page)).toBeDisabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    if (order !== 'no mapped reply') {
+      await retry.click();
+      await match(mapped + 2);
+      await expect(button(page)).toBeEnabled();
+      await expect(retry).toHaveCount(0);
+      expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(true);
+    }
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const outcome of ['ready', 'locked', 'unready', 'different provider', 'superseded']) {
+  test(`range verification retry can confirm a replacement VT after a late mapped reply (${outcome})`, async ({ page }) => {
+    const retry = await exhaustedMappedRange(page);
+    await page.evaluate(outcome => {
+      const id = fixture.config.entity;
+      const attrs = fixture.hass.states[id].attributes;
+      Object.assign(attrs, { is_ready: outcome !== 'unready', is_lock_configured: outcome === 'locked' });
+      if (outcome === 'locked') Object.assign(attrs, { specific_states: { is_locked: true }, lock_manager: { lock_users: true } });
+      window.replacement = { ...fixture.registry[id], platform: 'versatile_thermostat', id: 'new-vt' };
+      for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+    }, outcome);
+    await retry.click();
+    await page.evaluate(() => window.pendingReads[7].resolve(window.replacement));
+    await expect(button(page)).toBeDisabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    await page.evaluate(() => window.pendingReads[6].resolve(window.replacement));
+    await page.clock.fastForward(10000);
+    await page.evaluate(() => fixture.refresh());
+    expect(await page.evaluate(() => window.reads)).toBe(7);
+    await expect(retry).toBeEnabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    await retry.click();
+    await page.evaluate(outcome => {
+      if (outcome === 'superseded') window.notifyRange({ data: { action: 'update', entity_id: fixture.config.entity } });
+      const reply = outcome === 'different provider' ? fixture.registry[fixture.config.entity] : window.replacement;
+      window.pendingReads[8].resolve(reply);
+    }, outcome);
+    await page.clock.fastForward(10000);
+    await page.evaluate(() => fixture.refresh());
+    expect(await page.evaluate(() => window.reads)).toBe(8);
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(outcome === 'ready');
+    await expect(button(page)).toBeDisabled();
+    if (['superseded', 'different provider'].includes(outcome)) await expect(retry).toBeEnabled();
+    else await expect(retry).toHaveCount(0);
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+for (const field of ['id', 'device_id', 'unique_id', 'config_entry_id']) {
+  for (const first of ['mapped', 'direct']) {
+    test(`range verification retry requires the disputed ${field} after the ${first} VT reply arrives first`, async ({ page }) => {
+      const retry = await exhaustedMappedRange(page);
+      await page.evaluate(field => {
+        const id = fixture.config.entity;
+        Object.assign(fixture.hass.states[id].attributes, { is_ready: true, is_lock_configured: false });
+        window.direct = { ...fixture.registry[id], platform: 'versatile_thermostat', [field]: 'old' };
+        window.mapped = { ...window.direct, [field]: 'current' };
+        for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+      }, field);
+      await retry.click();
+      const mapped = () => page.evaluate(() => window.pendingReads[6].resolve(window.mapped));
+      if (first === 'mapped') await mapped();
+      await page.evaluate(() => window.pendingReads[7].resolve(window.direct));
+      if (first === 'direct') {
+        await expect(retry).toHaveCount(0);
+        await mapped();
+      }
+      await retry.click();
+      await page.evaluate(field => {
+        const sparse = { ...window.mapped };
+        delete sparse[field];
+        window.pendingReads[8].resolve(sparse);
+      }, field);
+      await page.clock.fastForward(5000);
+      await page.evaluate(() => {
+        fixture.refresh();
+        fixture.cards[0]._temperature(19.5, 'target_temp_low');
+      });
+      expect(await calls(page)).toEqual([]);
+      expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+      await retry.click();
+      await page.evaluate(() => window.pendingReads[9].resolve(window.mapped));
+      await expect(retry).toHaveCount(0);
+      expect(await page.evaluate(() => [window.reads, fixture.cards[0].model().canSet])).toEqual([9, true]);
+      await expect(button(page)).toBeDisabled();
+      expect(await calls(page)).toEqual([]);
+    });
+  }
+}
+
+for (const provider of ['honeywell', 'lyric', 'versatile_thermostat']) {
+  for (const gap of ['first mapping', 'next mapping', 'next direct']) {
+    test(`range verification retry remembers ${provider} identifiers through a sparse ${gap}`, async ({ page }) => {
+      const retry = await exhaustedMappedRange(page);
+      const refreshSwitch = () => page.evaluate(() => {
+        for (const notify of fixture.registryListeners) notify({ data: { action: 'update', entity_id: 'switch.fixture_aux' } });
+      });
+      const resolve = (read, id) => page.evaluate(({ read, id, provider }) => {
+        const entry = { ...fixture.registry[fixture.config.entity], platform: provider, id };
+        if (!id) delete entry.id;
+        window.pendingReads[read].resolve(entry);
+      }, { read, id, provider });
+      await page.evaluate(() => {
+        const state = fixture.hass.states[fixture.config.entity];
+        state.state = 'heat_cool';
+        Object.assign(state.attributes, { is_ready: true, is_lock_configured: false });
+      });
+      await refreshSwitch();
+      await retry.click();
+      await resolve(7, 'earlier');
+      await resolve(6, gap === 'first mapping' ? null : 'earlier');
+      await refreshSwitch();
+      await resolve(8, gap === 'next mapping' ? null : 'current');
+      await retry.click();
+      await resolve(9, gap === 'next mapping' ? 'current' : null);
+      await page.clock.fastForward(5000);
+      await page.evaluate(() => {
+        fixture.refresh();
+        fixture.cards[0]._temperature(19.5, 'target_temp_low');
+      });
+      expect(await calls(page)).toEqual([]);
+      expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+      await expect(button(page)).toBeDisabled();
+      await refreshSwitch();
+      await resolve(10, 'current');
+      await retry.click();
+      await resolve(11, 'current');
+      await expect(retry).toHaveCount(0);
+      expect(await page.evaluate(() => [window.reads, fixture.cards[0].model().canSet])).toEqual([11, true]);
+      expect(await calls(page)).toEqual([]);
+    });
+  }
+}
+
 test('accepting a Standard registry reply retires a temporary display row', async ({ page }) => {
   await pendingThermostat(page, { platform: 'honeywell' });
   await page.evaluate(() => {

@@ -96,11 +96,12 @@ export function renderCard({ config = {}, model = {}, open = false, allowed = fa
   const switchChoice = optionalControl?.visible ? `<div class="mapped-choice"><span>${esc(optionalControl.item?.label || 'Optional switch')}</span><button type="button" data-mapped-control data-focus="mapped-control" aria-haspopup="dialog" aria-label="${esc(optionalControl.item?.label || 'Optional switch')}: ${esc(optionalControl.reported || 'invalid')}. Review switch action" ${!optionalControl.allowed || busy || preview ? 'disabled' : ''}>${optionalControl.item ? `<ha-icon icon="${esc(optionalControl.item.icon)}" aria-hidden="true"></ha-icon>` : ''}<span>${esc(({on:'On',off:'Off',unknown:'Unknown',unavailable:'Unavailable',invalid:'Invalid'})[optionalControl.reported] || 'Not configured')}</span></button>${optionalControl.reason ? `<small data-mapped-reason>${esc(optionalControl.reason)}</small>` : ''}</div>` : '';
   const pending = ['dispatching','accepted','pending'].includes(requestPhase);
   const caption = draftValues ? 'Draft' : pending ? 'Pending' : requestPhase === 'uncertain' ? 'Uncertain' : '';
-  const retryMessage = rangeRetry === 'pending' ? 'Reconnecting to thermostat updates…'
-    : 'The card couldn’t subscribe to thermostat updates from Home Assistant.';
+  const retryMessage = rangeRetry?.kind === 'read'
+    ? (rangeRetry.pending ? 'Checking the thermostat again…' : 'Home Assistant couldn’t confirm the thermostat’s identity.')
+    : (rangeRetry?.pending ? 'Reconnecting to thermostat updates…' : 'The card couldn’t subscribe to thermostat updates from Home Assistant.');
   const retry = rangeRetry ? `<div class="range-retry request-feedback">
     <span id="range-reason" role="status">${retryMessage}</span>
-    <button type="button" data-retry-range data-focus="retry-range" aria-describedby="range-reason" aria-disabled="${rangeRetry === 'pending'}">Retry verification</button>
+    <button type="button" data-retry-range data-focus="retry-range" aria-describedby="range-reason" aria-disabled="${rangeRetry.pending}">Retry verification</button>
   </div>` : '';
   const targetStatus = { text: String(statusMessage || (m.canSet ? 'Target reported by thermostat.' : m.reason || 'Thermostat target is unavailable.')) };
   const uncertainDetails = m.details?.some(row=>['unknown','unavailable','invalid','stale'].includes(row.status));

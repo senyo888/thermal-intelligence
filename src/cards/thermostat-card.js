@@ -24,6 +24,7 @@ import { autoStartStopSwitch, captureVTClimate, replacementVTClimate } from '../
 const format = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 }).format(value) : '—';
 const REGISTRY_TIMEOUT_MS = 10000;
 const RANGE_WATCH_LIMIT = 3;
+const REGISTRY_READ_LIMIT = 3;
 const REGISTRY_TIMEOUT = Symbol('Registry read timed out');
 const registryKey = row => JSON.stringify(registryIds(row));
 const conflictingFields = (ids, row) => Object.keys(ids).filter(key => registryIdsConflict({ [key]: ids[key] }, row));
@@ -203,7 +204,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // Three independent reads can fail against a lagging frontend row.
     // Only a new mapped read and a correction of every disputed field
     // can justify one final VT lookup. Neither can grant controls.
-    if (correction && this._registryStatus === 'unavailable' && this._registryAttempts === 3
+    if (correction && this._registryStatus === 'unavailable' && this._registryAttempts === REGISTRY_READ_LIMIT
         && anchor?.platform === 'versatile_thermostat' && this._mappedRegistry.proof.anchor === anchor
         && visible?.entity_id === entity && (!Object.hasOwn(visible, 'platform') || visible.platform === anchor.platform)
         && sameLyricIds(correction.ids, anchor) && !registryIdsConflict(visible, anchor)
@@ -282,6 +283,19 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // sparse rows omitting the disputed ID cannot settle that conflict.
     const disputed = new Set(previous?.disputed);
     if (mismatch) for (const key of conflictingFields(direct, proof.anchor)) disputed.add(key);
+    // A switch refresh can deliver several sparse rows before the user
+    // retries. Keep the first value for each field until verification ends.
+    // These observations can veto a reply, never authorize a control.
+    const retryIds = this._rangeWatch?.retryIds;
+    if (retryIds) {
+      for (const ids of [direct, registryIds(proof.anchor)]) {
+        if (!ids) continue;
+        for (const key of conflictingFields(retryIds, ids)) disputed.add(key);
+        for (const [key, value] of Object.entries(ids)) {
+          if (!Object.hasOwn(retryIds, key)) retryIds[key] = value;
+        }
+      }
+    }
     const missingProof = disputed.size > 0 && (!matches || !this._identity.registryRead
       || [...disputed].some(key => !confirmsField(key, proof.anchor, direct)));
     const unconfirmed = missingProof || (replaced && !(thermostatAgreed && exact));
@@ -413,21 +427,52 @@ export class ThermalIntelligenceCard extends HTMLElement {
     try { Promise.resolve(watch?.stop?.()).catch(() => {}); } catch { /* A retired callback is inert. */ }
   }
   _rangeRetry() {
-    if (this._rangeWatchFailures < RANGE_WATCH_LIMIT || this._rangeWatch?.stop
-        || !this.isConnected || this._isPreview() || this.config.adapter === 'vtherm'
-        || this._registryStatus !== 'verified' || !this._identity?.registryRead
-        || this._identity.entity_id !== this.config.entity || !this._identity.rangeKey
-        || this._identity.rangeKey !== rangeRegistryKey(this._hass, this.config.entity)) return null;
+    const watch = this._rangeWatch, entity = this.config.entity;
+    const exhausted = watch?.stop ? this._registryAttempts >= REGISTRY_READ_LIMIT
+      : this._rangeWatchFailures >= RANGE_WATCH_LIMIT;
+    if (!exhausted) return null;
+    if (!this.isConnected || this._isPreview() || this.config.adapter === 'vtherm') return null;
+    // A retry can discover a replacement VT before its mapped read arrives.
+    // Only matching VT provider evidence may offer another independent read.
+    if (this._knownVT.has(entity) && (!watch?.stop
+        || this._mappedRegistry.proof.anchor?.platform !== 'versatile_thermostat')) return null;
     const session = this._session();
     if (!session.connected || !session.user || !this._sameSession(this._identityContext, session)
         || typeof session.connection?.subscribeEvents !== 'function' || typeof this._hass.callWS !== 'function') return null;
-    return this._rangeWatch ? 'pending' : 'ready';
+    const key = rangeRegistryKey(this._hass, entity);
+    if (!key) return null;
+    if (watch?.stop) {
+      // Remember only eligibility for a read. The old identity cannot enable
+      // an edit or settle a dispute about the replacement provider.
+      const target = this._requiredIdentities.get(entity);
+      if (!target || watch.retryKey !== key) return null;
+      return { kind: 'read', pending: this._registryStatus === 'loading', target };
+    }
+    if (this._registryStatus !== 'verified' || !this._identity?.registryRead
+        || this._identity.entity_id !== entity || this._identity.rangeKey !== key) return null;
+    return { kind: 'listener', pending: !!watch, target: this._identity };
+  }
+  _retryRangeVerification(target) {
+    const retry = this._rangeRetry();
+    if (!retry || retry.pending || retry.target !== target) return;
+    if (retry.kind === 'listener') this._syncRangeWatch({ manual: true });
+    else {
+      if (this._mappedRegistry.ids) this._rangeWatch.retryIds ??= registryIds(this._mappedRegistry.proof.anchor);
+      this._refreshIdentity({ manualRangeRead: true });
+      this._updateContext();
+      this._scheduleRender();
+    }
   }
   _syncRangeWatch({ manual = false } = {}) {
     const { connection, connected, user } = this._identityContext;
-    if (!this.isConnected || !connected || !user || !this._partialRange()) {
+    const key = rangeRegistryKey(this._hass, this.config.entity);
+    if (!this.isConnected || !connected || !user || !key) {
       if (this._rangeWatch || this._rangeWatchFailures) this._stopRangeWatch();
       return;
+    }
+    if (this._rangeWatch?.retryKey && this._rangeWatch.retryKey !== key) {
+      delete this._rangeWatch.retryKey;
+      delete this._rangeWatch.retryIds;
     }
     // Loss of the subscription method alone must not clear a previous failure.
     if (this._rangeWatch || typeof connection?.subscribeEvents !== 'function') return;
@@ -464,13 +509,13 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _recheckRange(event, { activated = false } = {}) {
     const entity = this.config.entity;
-    if (!this.isConnected || this._knownVT.has(entity)) return;
+    if (!this.isConnected || (this._knownVT.has(entity) && !this._rangeWatch?.retryKey)) return;
     // Keep any disputed provider pinned. A notification invalidates a pending
     // answer but cannot establish identity or extend the retry budget.
     const expected = this._requiredIdentities.get(entity);
     this._cancelDraft();
     const loading = this._registryStatus === 'loading';
-    const partial = this._partialRange();
+    const partial = rangeRegistryKey(this._hass, entity);
     const lyric = loading ? this._lyricTargetCheck?.climateIdentity && this._lyricTargetCheck.candidate === expected
       : this._registryStatus === 'verified' && this._identity.platform === 'lyric';
     // Activation alone does not contradict a dispatched request. This
@@ -485,8 +530,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
       // Activation is not a registry change. Preserve only the independent
       // switch exception from an undisputed timeout on this same row.
       const verified = this._registryStatus === 'verified' && this._identity.registryRead ? this._identity : null;
-      const sameRow = activated && partial
-        && (verified ? verified.rangeKey : this._lookupPartialKey) === partialRegistryKey(this._hass, entity);
+      if (partial && verified?.rangeKey === partial && this._rangeWatch) this._rangeWatch.retryKey = partial;
+      const sameRow = activated && partial && (verified ? verified.rangeKey : this._lookupPartialKey) === partial;
       if (!sameRow || !expected?.timeoutOnly) {
         this._invalidateIdentity(expected?.platform ?? null, expected);
         // The initial read can finish on either side of listener activation.
@@ -587,7 +632,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._updateContext(); this._scheduleRender();
     return true;
   }
-  async _refreshIdentity({ recheckRange = false, continuation = null, correctedVT = null } = {}) {
+  async _refreshIdentity({ recheckRange = false, continuation = null, correctedVT = null, manualRangeRead = false } = {}) {
     const hass = this._hass, entity = this.config.entity;
     if (!hass || !entity) { this._registryStatus = 'idle'; return; }
     this._syncIdentityContext();
@@ -684,7 +729,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if (typeof hass.callWS !== 'function') { this._registryStatus = 'unavailable'; return; }
     // Only failed reads consume the budget. Superseded responses never
     // verify a candidate and cannot prevent the latest check from starting.
-    if (!correctedVT && (this._registryAttempts >= 3 || Date.now() < this._registryRetryAt)) return;
+    // A click permits one request through the same validation path. Leave
+    // the exhausted budget in place, including when an event supersedes it.
+    if (!correctedVT && !manualRangeRead
+        && (this._registryAttempts >= REGISTRY_READ_LIMIT || Date.now() < this._registryRetryAt)) return;
     this._readAgain = false;
     const session = this._session();
     const currentVT = () => {
@@ -748,7 +796,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
           || (latest && latest !== partial) || registryIdsConflict(this._lookupIds, current)
           || registryIdsConflict(this._lookupIds, entry) || registryIdsConflict(current, entry)) {
         this._invalidateIdentity(expected?.platform ?? null, expected);
-        if (this._registryAttempts === 2 && this._knownVT.has(entity) && this._mappedRegistry.ids
+        if (this._registryAttempts === REGISTRY_READ_LIMIT - 1 && this._knownVT.has(entity) && this._mappedRegistry.ids
             && entry.platform === 'versatile_thermostat' && current?.entity_id === entity && registryIdsConflict(current, entry)) {
           const ids = registryIds(entry);
           this._requiredIdentities.get(entity).vtCorrection = { ids, fields: conflictingFields(ids, current) };
@@ -772,7 +820,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
         this._coordinator.cancel('Thermostat provider changed. Check the current switch state.', { kind: 'mapped' });
       }
       const accepted = entry.platform === 'versatile_thermostat' ? entry : currentVT() ?? entry;
-      this._acceptIdentity(accepted, { registryRead: accepted === entry });
+      this._acceptIdentity(accepted, { registryRead: accepted === entry, manualRangeRead });
     } catch (error) {
       if (token !== this._identityToken || !this._sameSession(session, this._session())) return;
       // A mapping refresh can finish on either side of this reply. Keep
@@ -812,8 +860,10 @@ export class ThermalIntelligenceCard extends HTMLElement {
       } else {
         if (this._lookupRow && !this._requiredIdentities.has(entity)) this._invalidateIdentity(null, { provisional: true });
         this._registryStatus = 'unavailable';
-        this._registryAttempts++;
-        this._registryRetryAt = Date.now() + 1000 * 2 ** (this._registryAttempts - 1);
+        if (!manualRangeRead) {
+          this._registryAttempts++;
+          this._registryRetryAt = Date.now() + 1000 * 2 ** (this._registryAttempts - 1);
+        }
       }
     } finally {
       clearTimeout(timer);
@@ -822,7 +872,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._recheckMappedConflict(this._mappedRegistry.proof.anchor);
     this._scheduleRender();
   }
-  _acceptIdentity(entry, { registryRead = false } = {}) {
+  _acceptIdentity(entry, { registryRead = false, manualRangeRead = false } = {}) {
     const rechecking = this._registryStatus === 'loading' && this._lyricTargetCheck;
     const sameLyric = entry.platform === 'lyric' && rechecking?.climateIdentity && this._checkingTargets()
       && sameLyricIds(rechecking.climateIdentity.verified, entry);
@@ -848,6 +898,20 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if (entry.platform === 'versatile_thermostat') this._knownVT.add(entry.entity_id);
     else this._knownVT.delete(entry.entity_id);
     this._registryStatus = 'verified';
+    if (manualRangeRead) {
+      // A conflicting provider (including a ready VT) has no usable proof.
+      // While the mapped thermostat read is pending, a later reply could
+      // still dispute this one. Keep the exhausted budget in either case.
+      const { proof, climateIdentity } = this._mappedEvidence();
+      if ((this._mappedRegistry.ids && !proof?.anchor) || climateIdentity === IDENTITY_REQUIRED) {
+        this._invalidateIdentity(this._knownVT.has(entry.entity_id) ? entry.platform : null);
+        return;
+      }
+    }
+    if (this._rangeWatch) {
+      delete this._rangeWatch.retryKey;
+      delete this._rangeWatch.retryIds;
+    }
     this._registryAttempts = 0; this._registryRetryAt = 0;
   }
   _manualTuple() {
@@ -1434,7 +1498,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     // Readiness, capabilities and command status still participate in this markup.
     const html = `<style>${styles}${mappedControlStyles}${expandedStyles}${feedbackStyles}</style>` + renderCard({ config:this.config,model,open:this._open,allowed:this._guard(model).allowed,lockAllowed:this._lockCapability().allowed,optionalControl:this._mappedCapability(model),busy:this._coordinator.busy,requestPhase:this._coordinator.presentationStatus.phase,
       rangeRetry, draftValues:this._draftContext?{...model.targets,[this._targetKey(model)]:this._draft}:null,statusMessage,preview:this._isPreview(),animationOffset:this._animationOffset });
-    const retryIdentity = rangeRetry ? this._identity : null;
+    const retryIdentity = rangeRetry?.target ?? null;
     if (html === this._viewHTML && retryIdentity === this._retryIdentity) {
       this._paintNotice();
       this._renderDialog(); this._scheduleFreshness(); return;
@@ -1442,10 +1506,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._view.innerHTML = html; this._viewHTML = html;
     this._retryIdentity = retryIdentity;
     const retry = this._view.querySelector('[data-retry-range]');
-    if (retry && rangeRetry === 'ready') retry.onclick = () => {
-      if (this._view.contains(retry) && this._identity === retryIdentity && this._rangeRetry() === 'ready') {
-        this._syncRangeWatch({ manual: true });
-      }
+    if (retry && !rangeRetry.pending) retry.onclick = () => {
+      if (this._view.contains(retry)) this._retryRangeVerification(retryIdentity);
     };
     this._paintNotice();
     this.shadowRoot.querySelector('[data-expand]')?.addEventListener('click',()=>{this._open=!this._open;this._activity();this.render();});
