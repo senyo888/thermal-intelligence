@@ -23,6 +23,7 @@ import { autoStartStopSwitch, captureVTClimate, replacementVTClimate } from '../
 
 const format = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 }).format(value) : '—';
 const REGISTRY_TIMEOUT_MS = 10000;
+const RANGE_WATCH_LIMIT = 3;
 const REGISTRY_TIMEOUT = Symbol('Registry read timed out');
 const registryKey = row => JSON.stringify(registryIds(row));
 const conflictingFields = (ids, row) => Object.keys(ids).filter(key => registryIdsConflict({ [key]: ids[key] }, row));
@@ -411,15 +412,28 @@ export class ThermalIntelligenceCard extends HTMLElement {
     this._rangeWatchFailures = 0;
     try { Promise.resolve(watch?.stop?.()).catch(() => {}); } catch { /* A retired callback is inert. */ }
   }
-  _syncRangeWatch() {
+  _rangeRetry() {
+    if (this._rangeWatchFailures < RANGE_WATCH_LIMIT || this._rangeWatch?.stop
+        || !this.isConnected || this._isPreview() || this.config.adapter === 'vtherm'
+        || this._registryStatus !== 'verified' || !this._identity?.registryRead
+        || this._identity.entity_id !== this.config.entity || !this._identity.rangeKey
+        || this._identity.rangeKey !== rangeRegistryKey(this._hass, this.config.entity)) return null;
+    const session = this._session();
+    if (!session.connected || !session.user || !this._sameSession(this._identityContext, session)
+        || typeof session.connection?.subscribeEvents !== 'function' || typeof this._hass.callWS !== 'function') return null;
+    return this._rangeWatch ? 'pending' : 'ready';
+  }
+  _syncRangeWatch({ manual = false } = {}) {
     const { connection, connected, user } = this._identityContext;
-    if (!this.isConnected || !connected || !user || !this._partialRange()
-        || typeof connection?.subscribeEvents !== 'function') {
+    if (!this.isConnected || !connected || !user || !this._partialRange()) {
       if (this._rangeWatch || this._rangeWatchFailures) this._stopRangeWatch();
       return;
     }
-    if (this._rangeWatch || this._rangeWatchFailures >= 3) return;
+    // Loss of the subscription method alone must not clear a previous failure.
+    if (this._rangeWatch || typeof connection?.subscribeEvents !== 'function') return;
+    if (!manual && this._rangeWatchFailures >= RANGE_WATCH_LIMIT) return;
     const watch = this._rangeWatch = { session: this._identityContext, entity: this.config.entity };
+    if (manual) this._scheduleRender();
     // A replacement may leave both visible IDs and feature bits untouched.
     const changed = event => {
       if (this._rangeWatch === watch && this._sameSession(watch.session, this._session())
@@ -430,20 +444,22 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (this._rangeWatch !== watch) return;
       clearTimeout(watch.timer);
       this._rangeWatch = null;
-      this._rangeWatchFailures++;
+      // An explicit attempt never replenishes the automatic budget.
+      if (!manual) this._rangeWatchFailures++;
+      if (this._rangeWatchFailures >= RANGE_WATCH_LIMIT) this._scheduleRender();
     };
     const expiresAt = Date.now() + REGISTRY_TIMEOUT_MS;
     watch.timer = setTimeout(failed, REGISTRY_TIMEOUT_MS);
     Promise.resolve().then(() => this._rangeWatch === watch
       ? connection.subscribeEvents(changed, 'entity_registry_updated') : null).then(stop => {
-      if (Date.now() >= expiresAt) failed();
+      if (Date.now() >= expiresAt || !this._sameSession(watch.session, this._session())) failed();
       if (this._rangeWatch !== watch) return typeof stop === 'function' ? stop() : undefined;
       if (typeof stop !== 'function') throw new Error('Registry subscription unavailable');
       clearTimeout(watch.timer);
       watch.stop = stop;
       // Even the first snapshot can predate the listener. Close that gap
       // before permitting range edits, also when the old read is in flight.
-      if (this._sameSession(watch.session, this._session())) this._recheckRange(undefined, { activated: true });
+      this._recheckRange(undefined, { activated: true });
     }).catch(failed);
   }
   _recheckRange(event, { activated = false } = {}) {
@@ -1392,9 +1408,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const notice = this._view.querySelector('[data-request-status]');
     if (notice) { notice.hidden = !this._noticeMessage; notice.textContent = this._noticeMessage || ''; }
   }
-  _cardNotice(model) {
+  _cardNotice(model, rangeRetry) {
     const status = this._coordinator.presentationStatus;
-    const reason = this._registryStatus === 'loading' || model.ready || model.readiness.status === 'locked' ? '' : model.reason || '';
+    const reason = rangeRetry || this._registryStatus === 'loading' || model.ready || model.readiness.status === 'locked' ? '' : model.reason || '';
     const draft = this._draftMessage ? this._draftNoticeKey : null;
     const request = ['failed', 'uncertain'].includes(status.phase) ? status : null;
     const keys = [reason, draft, request];
@@ -1412,16 +1428,25 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const focused = this.shadowRoot.activeElement?.getAttribute('data-focus');
     const headerScroll = this.shadowRoot.querySelector('[data-header-telemetry]')?.scrollLeft || 0;
     const statusMessage = this._statusMessage(model);
-    this._cardNotice(model);
+    const rangeRetry = this._rangeRetry();
+    this._cardNotice(model, rangeRetry);
     // Unrelated HA updates must not replace an open native select or its focus.
     // Readiness, capabilities and command status still participate in this markup.
     const html = `<style>${styles}${mappedControlStyles}${expandedStyles}${feedbackStyles}</style>` + renderCard({ config:this.config,model,open:this._open,allowed:this._guard(model).allowed,lockAllowed:this._lockCapability().allowed,optionalControl:this._mappedCapability(model),busy:this._coordinator.busy,requestPhase:this._coordinator.presentationStatus.phase,
-      draftValues:this._draftContext?{...model.targets,[this._targetKey(model)]:this._draft}:null,statusMessage,preview:this._isPreview(),animationOffset:this._animationOffset });
-    if (html === this._viewHTML) {
+      rangeRetry, draftValues:this._draftContext?{...model.targets,[this._targetKey(model)]:this._draft}:null,statusMessage,preview:this._isPreview(),animationOffset:this._animationOffset });
+    const retryIdentity = rangeRetry ? this._identity : null;
+    if (html === this._viewHTML && retryIdentity === this._retryIdentity) {
       this._paintNotice();
       this._renderDialog(); this._scheduleFreshness(); return;
     }
     this._view.innerHTML = html; this._viewHTML = html;
+    this._retryIdentity = retryIdentity;
+    const retry = this._view.querySelector('[data-retry-range]');
+    if (retry && rangeRetry === 'ready') retry.onclick = () => {
+      if (this._view.contains(retry) && this._identity === retryIdentity && this._rangeRetry() === 'ready') {
+        this._syncRangeWatch({ manual: true });
+      }
+    };
     this._paintNotice();
     this.shadowRoot.querySelector('[data-expand]')?.addEventListener('click',()=>{this._open=!this._open;this._activity();this.render();});
     for (const button of this.shadowRoot.querySelectorAll('[data-details]')) button.onclick=()=>this._moreInfo();
@@ -1442,7 +1467,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
     for (const marker of this.shadowRoot.querySelectorAll('[data-marker]')) this._bindMarker(marker,model);
     const strip=this.shadowRoot.querySelector('[data-header-telemetry]');
     if(strip){strip.scrollLeft=headerScroll;strip.onkeydown=event=>{if(event.target!==strip)return;const moves={ArrowLeft:-120,ArrowRight:120};if(event.key in moves){event.preventDefault();strip.scrollLeft+=moves[event.key];}else if(['Home','End'].includes(event.key)){event.preventDefault();strip.scrollLeft=event.key==='Home'?0:strip.scrollWidth;}};strip.onfocusin=event=>{if(event.target===strip||!event.target.matches(':focus-visible'))return;const box=strip.getBoundingClientRect(),item=event.target.getBoundingClientRect();if(item.left<box.left)strip.scrollLeft-=box.left-item.left;else if(item.right>box.right)strip.scrollLeft+=item.right-box.right;};}
-    if (focused) this.shadowRoot.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
+    if (focused === 'retry-range' && !retry) this._view.querySelector('[data-device]')?.focus({preventScroll:true});
+    else if (focused) this.shadowRoot.querySelector(`[data-focus="${CSS.escape(focused)}"]`)?.focus({preventScroll:true});
     this._renderDialog(); this._scheduleFreshness();
   }
 }
