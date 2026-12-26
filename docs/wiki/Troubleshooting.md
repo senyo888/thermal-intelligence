@@ -18,7 +18,7 @@ Honeywell Lyric can report a pair of limits during automatic changeover in Heat 
 
 ## Auto Start/Stop does not open after updating VT
 
-Check that the optional plugin is installed and available on the selected VT device. The card needs a single verified switch. A familiar name alone cannot identify it. [Check the VT 13 migration steps](https://github.com/senyo888/thermal-intelligence/blob/main/docs/card-configuration.md#before-moving-to-vt-13)
+Check that the optional plugin is installed and available on the selected VT device. The card needs a single verified switch. A familiar name alone cannot identify it. If a registry check times out, try again in the same dialog. Late replies cannot open the switch controls. [Check the VT 13 migration steps](https://github.com/senyo888/thermal-intelligence/blob/main/docs/card-configuration.md#before-moving-to-vt-13)
 
 ## Follow is Unknown or Unavailable after updating Versatile Thermostat
 
@@ -36,7 +36,7 @@ Tap the LED to see which observation or restriction needs attention. The card di
 
 Check the selected entity, connection, provider readiness, advertised capabilities and VT lock scope. Missing readiness cannot enable fallback controls. Lock actions also require a verified administrator and complete provider capabilities; see [VT lock control](https://github.com/senyo888/thermal-intelligence/wiki/VT-lock-control).
 
-For a standard range thermostat, **Retry verification** appears only after Home Assistant has verified the thermostat at least once. If three attempts to subscribe to updates or three later identity checks fail, choose it to retry the failed step once. Your temperature settings stay unchanged.
+For a standard range thermostat, **Retry verification** appears only after Home Assistant has verified the thermostat at least once. If three attempts to subscribe to updates or three later identity checks fail, choose it to retry the failed step once. This also works when the dashboard stops showing the integration name after a successful check. Your temperature settings stay unchanged.
 
 If the first verification failed and the button is missing, check the Home Assistant connection and reconnect the dashboard.
 
