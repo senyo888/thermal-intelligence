@@ -4,7 +4,7 @@ import { normalizeConfig, snapshotDialogConfig, CARD_TYPE, EDITOR_TAG } from '..
 import { IDENTITY_REQUIRED, lyricIdentityConflict, lyricPlatformConflict, registryIds, registryIdsConflict } from '../providers/identity.js';
 import { FollowRegistry } from '../providers/follow-registry.js';
 import { pluginFollowNeeded } from '../model/follow-reading.js';
-import { buildModel, matchesLyricIdentity, sameLyricIds, partialRegistryKey, rangeRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
+import { buildModel, matchesLyricIdentity, sameLyricIds, partialRegistryKey, rangeOnlyTarget, rangeRegistryKey, targetPayload, targetBoundary, quantize } from '../model/climate.js';
 import { CommandCoordinator } from '../commands/coordinator.js';
 import { styles, mappedControlStyles, expandedStyles } from './styles.js';
 import { selectHeaderIcons } from '../model/header-icons.js';
@@ -37,6 +37,22 @@ function confirmsField(key, left, right) {
   // still needs a real registry ID to settle a previous conflict.
   if ((key === 'device_id' || key === 'config_entry_id') && left[key] == null && right[key] == null) key = 'id';
   return typeof left[key] === 'string' && left[key].trim() !== '' && left[key] === right[key];
+}
+
+// A background tab can deliver a late reply before its timeout runs.
+async function featureRegistryRead(hass, message) {
+  const expiresAt = Date.now() + REGISTRY_TIMEOUT_MS;
+  let timer;
+  try {
+    const deadline = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(REGISTRY_TIMEOUT), REGISTRY_TIMEOUT_MS);
+    });
+    const reply = await Promise.race([hass.callWS(message), deadline]);
+    if (Date.now() >= expiresAt) throw REGISTRY_TIMEOUT;
+    return reply;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function metadataUpdate(event, entity) {
@@ -376,7 +392,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       // Bind a replacement independently for this navigation only. A switch
       // lookup cannot grant thermostat, lock or mapped-switch permissions.
       if (!verified) {
-        const row = await this._hass.callWS({type:'config/entity_registry/get',entity_id:entity});
+        const row = await featureRegistryRead(this._hass, { type: 'config/entity_registry/get', entity_id: entity });
         if (!valid()) return;
         if (row?.entity_id !== entity || row.platform !== 'versatile_thermostat'
             || row.disabled_by != null || row.hidden_by != null || row.hidden === true
@@ -385,7 +401,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
         }
         proof = { entity_id: entity, platform: row.platform, verifiedIds: registryIds(row) };
       }
-      const entries=await this._hass.callWS({type:'config/entity_registry/list'});
+      const entries = await featureRegistryRead(this._hass, { type: 'config/entity_registry/list' });
       if (!valid()) return;
       const target=autoStartStopSwitch(entries,entity,this._hass.entities,captured.display,verified ? captured.ids : proof.verifiedIds),state=target?this._hass.states?.[target]:null;
       if(!target||state?.entity_id!==target||state.attributes?.restored===true||!['on','off'].includes(state.state)) {
@@ -393,7 +409,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       }
       // No service is dispatched. Subsequent actions belong to HA's native dialog.
       this._closeDialog();this._moreInfo(target);
-    } catch {if(this._featureLookup===token)message('VT switch identity could not be checked. No controls were opened.');}
+    } catch {if(this._featureLookup===token)message('VT switch identity could not be checked. No controls were opened. Try again.');}
     finally {if(this._featureLookup===token)this._featureLookup=null;}
   }
   _syncIdentityContext() {
@@ -423,6 +439,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const watch = this._rangeWatch;
     clearTimeout(watch?.timer);
     this._rangeWatch = null;
+    this._rangeRetryKey = null;
     this._rangeWatchFailures = 0;
     try { Promise.resolve(watch?.stop?.()).catch(() => {}); } catch { /* A retired callback is inert. */ }
   }
@@ -441,14 +458,15 @@ export class ThermalIntelligenceCard extends HTMLElement {
         || typeof session.connection?.subscribeEvents !== 'function' || typeof this._hass.callWS !== 'function') return null;
     const key = rangeRegistryKey(this._hass, entity);
     if (!key) return null;
-    if (watch?.stop) {
+    if (this._rangeRetryKey === key) {
       // Remember only eligibility for a read. The old identity cannot enable
       // an edit or settle a dispute about the replacement provider.
       const target = this._requiredIdentities.get(entity);
-      if (!target || watch.retryKey !== key) return null;
+      if (!target) return null;
+      if (!watch?.stop) return { kind: 'listener', pending: !!watch, target };
       return { kind: 'read', pending: this._registryStatus === 'loading', target };
     }
-    if (this._registryStatus !== 'verified' || !this._identity?.registryRead
+    if (watch?.stop || this._registryStatus !== 'verified' || !this._identity?.registryRead
         || this._identity.entity_id !== entity || this._identity.rangeKey !== key) return null;
     return { kind: 'listener', pending: !!watch, target: this._identity };
   }
@@ -467,12 +485,12 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const { connection, connected, user } = this._identityContext;
     const key = rangeRegistryKey(this._hass, this.config.entity);
     if (!this.isConnected || !connected || !user || !key) {
-      if (this._rangeWatch || this._rangeWatchFailures) this._stopRangeWatch();
+      if (this._rangeWatch || this._rangeWatchFailures || this._rangeRetryKey) this._stopRangeWatch();
       return;
     }
-    if (this._rangeWatch?.retryKey && this._rangeWatch.retryKey !== key) {
-      delete this._rangeWatch.retryKey;
-      delete this._rangeWatch.retryIds;
+    if (this._rangeRetryKey && this._rangeRetryKey !== key) {
+      this._rangeRetryKey = null;
+      if (this._rangeWatch) delete this._rangeWatch.retryIds;
     }
     // Loss of the subscription method alone must not clear a previous failure.
     if (this._rangeWatch || typeof connection?.subscribeEvents !== 'function') return;
@@ -509,7 +527,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _recheckRange(event, { activated = false } = {}) {
     const entity = this.config.entity;
-    if (!this.isConnected || (this._knownVT.has(entity) && !this._rangeWatch?.retryKey)) return;
+    if (!this.isConnected || (this._knownVT.has(entity) && !this._rangeRetryKey)) return;
     // Keep any disputed provider pinned. A notification invalidates a pending
     // answer but cannot establish identity or extend the retry budget.
     const expected = this._requiredIdentities.get(entity);
@@ -530,7 +548,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       // Activation is not a registry change. Preserve only the independent
       // switch exception from an undisputed timeout on this same row.
       const verified = this._registryStatus === 'verified' && this._identity.registryRead ? this._identity : null;
-      if (partial && verified?.rangeKey === partial && this._rangeWatch) this._rangeWatch.retryKey = partial;
+      if (partial && verified?.rangeKey === partial && this._rangeWatch) this._rangeRetryKey = partial;
       const sameRow = activated && partial && (verified ? verified.rangeKey : this._lookupPartialKey) === partial;
       if (!sameRow || !expected?.timeoutOnly) {
         this._invalidateIdentity(expected?.platform ?? null, expected);
@@ -656,7 +674,19 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (this._identity.rangeKey && validCache && cached.platform === this._identity.platform
           && registryKey(cached) === registryKey(this._identity.visibleIds)
           && !registryIdsConflict(this._identity.verifiedIds, cached)) this._identity.rangeKey = null;
-      const replaced = this._identity.rangeKey !== undefined && this._identity.rangeKey !== rangeRegistryKey(hass, entity);
+      const rangeKey = rangeRegistryKey(hass, entity);
+      const replaced = this._identity.rangeKey !== undefined && this._identity.rangeKey !== rangeKey;
+      // Losing just the platform label invalidates the old identity. Keep
+      // permission to request a fresh read, even if listener setup retries.
+      if (this._identity.verifiedRange) {
+        if (!rangeOnlyTarget(hass, entity) || cached?.entity_id !== entity
+            || registryKey(cached) !== registryKey(this._identity.visibleIds)
+            || (Object.hasOwn(cached, 'platform') && cached.platform !== this._identity.platform)) {
+          this._identity.verifiedRange = false;
+        } else if (rangeKey && this._identity.rangeKey === null) {
+          this._rangeRetryKey = rangeKey;
+        }
+      }
       if (!conflict && !replaced) {
         if (this._identity.platform !== 'lyric') return;
         const partial = partialRegistryKey(hass, entity);
@@ -894,6 +924,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
       this._identity.partialKey = partialRegistryKey(this._hass, entry.entity_id);
     } else if (entry.platform !== 'versatile_thermostat') {
       this._identity.rangeKey = rangeRegistryKey(this._hass, entry.entity_id);
+      this._identity.verifiedRange = registryRead && rangeOnlyTarget(this._hass, entry.entity_id)
+        && visible?.entity_id === entry.entity_id && (!Object.hasOwn(visible, 'platform') || visible.platform === entry.platform);
     }
     if (entry.platform === 'versatile_thermostat') this._knownVT.add(entry.entity_id);
     else this._knownVT.delete(entry.entity_id);
@@ -908,10 +940,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
         return;
       }
     }
-    if (this._rangeWatch) {
-      delete this._rangeWatch.retryKey;
-      delete this._rangeWatch.retryIds;
-    }
+    this._rangeRetryKey = null;
+    if (this._rangeWatch) delete this._rangeWatch.retryIds;
     this._registryAttempts = 0; this._registryRetryAt = 0;
   }
   _manualTuple() {

@@ -2297,6 +2297,95 @@ for (const provider of ['lyric', 'versatile_thermostat']) {
   });
 }
 
+async function loseRangePlatform(page, change) {
+  await page.clock.install();
+  await page.evaluate(change => {
+    fixture.reset('standard');
+    const h = fixture.hass, id = fixture.config.entity;
+    h.connection.socket = {};
+    const row = { entity_id: id, platform: 'generic_thermostat', id: 'row', device_id: 'device',
+      unique_id: 'unit', config_entry_id: 'entry' };
+    h.entities = { [id]: { ...row } };
+    Object.assign(h.states[id].attributes, { supported_features: change === 'target support' ? 3 : 2,
+      temperature: null, target_temp_low: 19, target_temp_high: 24 });
+    window.source = row;
+    h.callWS = async () => ({ ...row });
+    fixture.configure({ ...fixture.config, adapter: change === 'auto' ? 'auto' : 'standard' });
+    fixture.refresh();
+  }, change);
+  await expect.poll(() => page.evaluate(() => fixture.cards[0]._identity?.registryRead)).toBe(true);
+  await page.evaluate(change => {
+    const h = fixture.hass, id = fixture.config.entity;
+    window.rangeReads = 0;
+    window.subscriptions = 0;
+    h.connection.subscribeEvents = async () => {
+      window.subscriptions++;
+      if (change === 'listener failure' && window.subscriptions === 1) throw Error('offline');
+      if (change === 'both' && window.subscriptions <= 3) throw Error('offline');
+      return () => {};
+    };
+    h.callWS = async () => { window.rangeReads++; throw Error('offline'); };
+    if (change === 'copy') h.entities[id] = { ...h.entities[id] };
+    if (change === 'session') h.connection.socket = {};
+    if (change === 'target support') h.states[id].attributes.supported_features = 2;
+    if (['id','device_id','config_entry_id','unique_id'].includes(change)) h.entities[id][change] = 'replacement';
+    delete h.entities[id].platform;
+    fixture.refresh();
+  }, change);
+  for (const ms of [1100, 2100, 4100, 5100]) {
+    await page.clock.fastForward(ms);
+    await page.evaluate(() => fixture.refresh());
+  }
+  await page.evaluate(() => {
+    fixture.hass.callWS = async () => { window.rangeReads++; return { ...window.source }; };
+    for (let i = 0; i < 5; i++) fixture.refresh();
+  });
+}
+
+for (const change of ['in place','copy','auto','listener failure']) {
+  test(`range verification retry after loss of just the platform label (${change})`, async ({page}) => {
+    await loseRangePlatform(page, change);
+    const retry = retryRange(page), low = increase(page, 'target_temp_low');
+    await expect(low).toBeDisabled();
+    await expect(retry).toBeEnabled();
+    const counts = () => page.evaluate(() => [window.rangeReads, window.subscriptions]);
+    const [reads, subscriptions] = await counts();
+    await retry.press('Enter');
+    await expect(low).toBeEnabled();
+    expect(await counts()).toEqual([reads + 1, subscriptions]);
+    await expect(retry).toHaveCount(0);
+    expect(await calls(page)).toEqual([]);
+    await low.click();
+    expect(await calls(page)).toEqual([{ domain:'climate', service:'set_temperature',
+      payload:{ entity_id:'climate.fixture_thermostat', target_temp_low:19.5, target_temp_high:24 } }]);
+  });
+}
+
+test('range verification retry after platform loss recovers listener and read separately', async ({page}) => {
+  await loseRangePlatform(page, 'both');
+  const retry = retryRange(page), low = increase(page, 'target_temp_low');
+  const counts = () => page.evaluate(() => [window.rangeReads, window.subscriptions]);
+  expect(await counts()).toEqual([3, 3]);
+  await expect(low).toBeDisabled();
+  await retry.click();
+  await expect(retry).toBeEnabled();
+  expect(await counts()).toEqual([3, 4]);
+  await expect(low).toBeDisabled();
+  await retry.click();
+  await expect(low).toBeEnabled();
+  expect(await counts()).toEqual([4, 4]);
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const change of ['id','device_id','config_entry_id','unique_id','session','target support']) {
+  test(`range verification retry does not transfer label recovery across a change of ${change}`, async ({page}) => {
+    await loseRangePlatform(page, change);
+    await expect(retryRange(page)).toHaveCount(0);
+    await expect(increase(page, 'target_temp_low')).toBeDisabled();
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
 // A verified read can complete before notification setup. The independent
 // check after activation has a separate three-read budget.
 async function exhaustRangeReads(page, { timeout = false, manual = false, provider = 'generic_thermostat' } = {}) {

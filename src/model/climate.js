@@ -58,11 +58,14 @@ export function matchesLyricIdentity(hass, entity, proof) {
 
 // A confirmed range-only replacement must not pass its edit permission
 // to a different row, even when the row vanishes between two hass updates.
-export function rangeRegistryKey(hass, entity) {
+export function rangeOnlyTarget(hass, entity) {
   const flags = hass?.states?.[entity]?.attributes?.supported_features;
-  if (!Number.isSafeInteger(flags) || flags < 0 || !(flags & FEATURES.TARGET_TEMPERATURE_RANGE)
-      || (flags & FEATURES.TARGET_TEMPERATURE)) return null;
-  return partialRegistryKey(hass, entity);
+  return Number.isSafeInteger(flags) && flags >= 0 && !!(flags & FEATURES.TARGET_TEMPERATURE_RANGE)
+    && !(flags & FEATURES.TARGET_TEMPERATURE);
+}
+
+export function rangeRegistryKey(hass, entity) {
+  return rangeOnlyTarget(hass, entity) ? partialRegistryKey(hass, entity) : null;
 }
 
 function activityFor(state, provider, available, connected) {

@@ -394,6 +394,60 @@ test('a device alone cannot authorize a native VT switch handoff',async({page})=
   expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
 });
 
+for (const endpoint of ['get', 'list']) {
+  for (const outcome of ['stalled', 'late reply', 'late rejection']) {
+    test(`VT navigation deadline for registry ${endpoint} (${outcome})`, async ({page}) => {
+      await page.clock.install();
+      await setupFeature(page, { id: 'row0', device_id: 'device0', config_entry_id: 'room0', unique_id: 'room0' });
+      await page.evaluate(endpoint => {
+        const entity_id = fixture.config.entity;
+        const climate = { entity_id, platform: 'versatile_thermostat', id: 'row1',
+          device_id: 'device1', config_entry_id: 'room1', unique_id: 'room1' };
+        const sw = { entity_id:'switch.auto_1', platform:'vtherm_auto_start_stop', device_id:'device1',
+          config_entry_id:'global', unique_id:'room1_auto_start_stop_enable', translation_key:'auto_start_stop_enable' };
+        fixture.hass.entities = { [entity_id]: climate, [sw.entity_id]: sw };
+        fixture.hass.states[sw.entity_id] = { entity_id:sw.entity_id, state:'off', attributes:{} };
+        window.requests = [];
+        window.lookups = [];
+        fixture.hass.callWS = async message => {
+          const operation = message.type.split('/').at(-1);
+          window.requests.push(operation);
+          const result = operation === 'get' ? climate : [climate, sw];
+          if (operation !== endpoint) return result;
+          return new Promise((resolve, reject) => {
+            window.lookups.push({ finish: () => resolve(result), fail: () => reject(Error('offline')) });
+          });
+        };
+        fixture.refresh();
+      }, endpoint);
+      const open = dialog(page).getByRole('button', { name:'Open VT auto start/stop controls' });
+      const status = dialog(page).locator('[data-vt-feature-status]');
+      await card(page).locator('[data-header-telemetry] [data-telemetry-key="vt:auto_start_stop"]').click();
+      await open.click();
+      await expect(status).toContainText('Finding');
+      await open.click();
+      expect(await page.evaluate(() => window.lookups.length)).toBe(1);
+      if (outcome === 'late reply') {
+        // A background tab can deliver a reply before its delayed timer.
+        await page.evaluate(() => { const now = Date.now(); Date.now = () => now + 10001; window.lookups[0].finish(); });
+      } else {
+        await page.clock.fastForward(10001);
+      }
+      await expect(status).toContainText('No controls were opened');
+      expect(await page.evaluate(() => window.requests)).toEqual(endpoint === 'get' ? ['get'] : ['get','list']);
+      await open.press('Enter');
+      expect(await page.evaluate(() => window.lookups.length)).toBe(2);
+      if (outcome === 'stalled') await page.evaluate(() => window.lookups[0].finish());
+      if (outcome === 'late rejection') await page.evaluate(() => window.lookups[0].fail());
+      await expect(status).toContainText('Finding');
+      expect(await page.evaluate(() => nativeDetails)).toEqual([]);
+      await page.evaluate(() => window.lookups[1].finish());
+      await expect.poll(() => page.evaluate(() => nativeDetails)).toEqual([{ entityId: 'switch.auto_1' }]);
+      expect(await page.evaluate(() => fixture.calls)).toEqual([]);
+    });
+  }
+}
+
 for (const scenario of ['omitted platform','explicit conflict','same device','new device','old reply pending','stale registry','missing proof','changed after proof','device only','changed again']) {
   test(`native VT controls verify a fresh click without reconnecting: ${scenario}`,async({page})=>{
     await setupFeature(page,{id:'row0',device_id:'device0',config_entry_id:'room0',unique_id:'room0'});
