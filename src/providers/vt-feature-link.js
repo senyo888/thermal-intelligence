@@ -1,9 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
+import { registryIds, registryIdsConflict } from './identity.js';
+
 const text = value => typeof value === 'string' && value.trim().length > 0;
 const enabled = entry => entry.disabled_by == null && entry.hidden_by == null;
 const core = 'versatile_thermostat';
 const plugin = 'vtherm_auto_start_stop';
 const key = 'auto_start_stop_enable';
+const thermostatIds = ['id', 'unique_id', 'config_entry_id'];
+
+// HA can replace or mutate a partial display row while the registry list is in
+// flight. Preserve every known identifier, including those only present at
+// provider verification. A device alone can host a different thermostat.
+export function captureVTClimate(entity, identity, entities) {
+  const cached = entities?.[entity];
+  if (entities && !cached) return null;
+  if (identity && (identity.entity_id !== entity || identity.platform !== core)) return null;
+  if (cached && (!enabled(cached) || cached.hidden === true
+      || cached.entity_id !== entity || cached.platform !== core)) return null;
+  const ids = {};
+  for (const row of [identity?.verifiedIds ?? identity, identity?.visibleIds, cached]) {
+    if (registryIdsConflict(ids, row)) return null;
+    Object.assign(ids, registryIds(row));
+  }
+  if (!thermostatIds.some(field => text(ids[field]))) return null;
+  return { ids, display: cached ? { ...cached } : null };
+}
 
 // A reused entity ID may already belong to a different integration in the frontend.
 function agreesWithCache(row, cached) {
@@ -15,13 +36,18 @@ function agreesWithCache(row, cached) {
 }
 
 /** Registry-defined VT switch identity, never an entity-name guess. Navigation only. */
-export function autoStartStopSwitch(entries, entity, entities, capturedClimate) {
+export function autoStartStopSwitch(entries, entity, entities, capturedClimate, verifiedIds) {
   if (!Array.isArray(entries) || typeof entity !== 'string' || !/^climate\.[a-z0-9_]+$/.test(entity)) return null;
   const anchors = entries.filter(row => row?.entity_id === entity);
   if (anchors.length !== 1) return null;
   const climate = anchors[0];
   if (climate.platform !== core || !enabled(climate) || !text(climate.device_id)
       || !text(climate.config_entry_id)) return null;
+  // A registry list can omit the internal row ID present on a single-entry
+  // read. Require a shared thermostat identifier and reject every conflict.
+  if (verifiedIds && (registryIdsConflict(verifiedIds, climate)
+      || !thermostatIds.some(field =>
+        text(verifiedIds[field]) && verifiedIds[field] === climate[field]))) return null;
   if (capturedClimate && !agreesWithCache(climate, capturedClimate)) return null;
   if (entities && !agreesWithCache(climate, entities[entity])) return null;
 

@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildModel } from '../../src/model/climate.js';
 import { normalizeConfig } from '../../src/model/config.js';
-import { autoStartStopSwitch } from '../../src/providers/vt-feature-link.js';
+import { autoStartStopSwitch, captureVTClimate } from '../../src/providers/vt-feature-link.js';
 import { compactHeader } from '../../src/cards/header-presentation.js';
 const entity='climate.example',now=Date.parse('2026-11-17T12:00:00Z');
 function fixture() {
@@ -187,4 +187,36 @@ test('absent plugin attributes leave saved observations unknown without changing
   assert.equal(f.model().canSet,true);
   assert.equal(f.model().telemetry.find(row=>row.source?.entity==='binary_sensor.removed_failure').status,'unavailable');
   assert.deepEqual(f.config,saved);
+});
+
+test('VT feature navigation preserves registry and display evidence without retaining mutable rows',()=>{
+  const base={entity_id:entity,platform:'versatile_thermostat'};
+  const identity={...base,verifiedIds:{config_entry_id:'first',id:'original'},visibleIds:{device_id:'device'}};
+  const cache={[entity]:{...base,unique_id:'first'}};
+  const binding=captureVTClimate(entity,identity,cache);
+  cache[entity].unique_id='second';
+  identity.verifiedIds.id='replacement';
+  assert.equal(binding.display.unique_id,'first');
+  assert.deepEqual(binding.ids,{config_entry_id:'first',id:'original',device_id:'device',unique_id:'first'});
+  for (const change of [{device_id:'other'},{config_entry_id:'other'},{hidden:true},{platform:'template'}]) {
+    assert.equal(captureVTClimate(entity,identity,{[entity]:{...base,...change}}),null);
+  }
+  assert.equal(captureVTClimate(entity,identity,{}),null);
+  assert.equal(captureVTClimate(entity,{...base,verifiedIds:{device_id:'device'}},undefined),null);
+});
+
+test('both VT switch types need a shared thermostat identifier and no conflicting identifiers',()=>{
+  const anchor={entity_id:entity,platform:'versatile_thermostat',device_id:'device',unique_id:'room',config_entry_id:'room'};
+  for (const sw of [
+    {...anchor,entity_id:'switch.legacy',unique_id:'Example_enable_auto_start_stop'},
+    {entity_id:'switch.feature',device_id:'device',platform:'vtherm_auto_start_stop',config_entry_id:'global',
+      unique_id:'room_auto_start_stop_enable',translation_key:'auto_start_stop_enable'},
+  ]) {
+    const resolve=(ids,row=anchor)=>autoStartStopSwitch([row,sw],entity,undefined,null,ids);
+    assert.equal(resolve({id:'one',config_entry_id:'room'}),sw.entity_id);
+    assert.equal(resolve({id:'one'}),null);
+    assert.equal(resolve({id:'one',unique_id:'room'},{...anchor,id:'two'}),null);
+    assert.equal(resolve({device_id:'device',config_entry_id:'other'}),null);
+    assert.equal(resolve({device_id:'another',config_entry_id:'room'}),null);
+  }
 });

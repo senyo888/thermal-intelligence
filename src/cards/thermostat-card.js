@@ -19,7 +19,7 @@ import { MappedRegistry, registryEventAffects } from '../providers/mapped-regist
 import { mappedDialog } from './mapped-dialog.js';
 import { bindActivationFeedback, feedbackStyles } from './interaction-feedback.js';
 import { IconSettingsDialog } from './icon-settings-dialog.js';
-import { autoStartStopSwitch } from '../providers/vt-feature-link.js';
+import { autoStartStopSwitch, captureVTClimate } from '../providers/vt-feature-link.js';
 
 const format = value => Number.isFinite(value) ? new Intl.NumberFormat(undefined, { maximumSignificantDigits: 12 }).format(value) : '—';
 const REGISTRY_TIMEOUT_MS = 10000;
@@ -148,6 +148,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _updateContext(model = this.model()) {
     if (this._draftContext && !this._draftStillValid(model)) this._cancelDraft('Thermostat context changed. The draft was cancelled.');
     if(this._featureLookup&&(!this._guard(model).allowed||model.vtReadings.find(row=>row.vtKey==='auto_start_stop')?.status!=='available'))this._featureLookup=null;
+    if (this._featureLookup && !this._featureLookup.matches()) this._featureLookup.changed = true;
     const capability = this._lockCapability();
     const mapped = this._mappedCapability(model);
     const checkingLyric = this._checkingTargets() && !!this._lyricTargetCheck.climateIdentity
@@ -332,17 +333,25 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if(typeof this._hass?.callWS!=='function') {
       const node=root.querySelector('[data-vt-feature-status]');if(node)node.textContent='VT switch identity cannot be checked in this connection. Open VT device settings instead.';return;
     }
-    const anchor=this._hass.entities?.[entity];
-    const captured=anchor ? {...anchor} : this._identity?.device_id ? {device_id:this._identity.device_id} : null;
-    const token={};this._featureLookup=token;
     const message=text=>{if(current()){const node=root.querySelector('[data-vt-feature-status]');if(node)node.textContent=text;}};
+    const unavailable='A unique available VT auto start/stop switch could not be verified. Open VT device settings to check the feature.';
+    const captured=captureVTClimate(entity,this._identity,this._hass.entities);
+    if(!captured){message(unavailable);return;}
+    const matches=()=>{
+      const climate=captureVTClimate(entity,this._identity,this._hass.entities);
+      if(captured.display&&!climate?.display)return false;
+      return climate&&!registryIdsConflict(captured.ids,climate.ids);
+    };
+    // A conflicting observation invalidates this click even if the row changes back.
+    const token={matches,changed:false};this._featureLookup=token;
     message('Finding this thermostat’s VT switch…');
     try {
       const entries=await this._hass.callWS({type:'config/entity_registry/list'});
       if(this._featureLookup!==token||!eligible())return;
-      const target=autoStartStopSwitch(entries,entity,this._hass.entities,captured),state=target?this._hass.states?.[target]:null;
+      if(token.changed||!matches()){message(unavailable);return;}
+      const target=autoStartStopSwitch(entries,entity,this._hass.entities,captured.display,captured.ids),state=target?this._hass.states?.[target]:null;
       if(!target||state?.entity_id!==target||state.attributes?.restored===true||!['on','off'].includes(state.state)) {
-        message('A unique available VT auto start/stop switch could not be verified. Open VT device settings to check the feature.');return;
+        message(unavailable);return;
       }
       // No service is dispatched. Subsequent actions belong to HA's native dialog.
       this._closeDialog();this._moreInfo(target);

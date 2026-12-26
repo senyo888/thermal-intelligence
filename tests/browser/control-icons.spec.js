@@ -144,7 +144,7 @@ test('hybrid control slot follows explicit sources and its shared visibility set
   expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
 });
 test('native auto start/stop navigation verifies registry identity and never calls a service',async({page})=>{
-  await setup(page);await page.evaluate(()=>{
+  await setupFeature(page,{config_entry_id:'example-entry'});await page.evaluate(()=>{
     const base={platform:'versatile_thermostat',device_id:'example-device',config_entry_id:'example-entry',disabled_by:null,hidden_by:null};
     const registry=[{...base,entity_id:fixture.config.entity},{...base,entity_id:'switch.renamed_feature',unique_id:'Example_enable_auto_start_stop'}];
     const original=fixture.hass.callWS;fixture.hass.callWS=async message=>message.type==='config/entity_registry/list'?registry:original(message);
@@ -155,7 +155,7 @@ test('native auto start/stop navigation verifies registry identity and never cal
   await expect.poll(()=>page.evaluate(()=>nativeDetails)).toEqual([{entityId:'switch.renamed_feature'}]);expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
 });
 test('late feature registry reply cannot open controls after target or session changes',async({page})=>{
-  await setup(page);await page.evaluate(()=>{fixture.hass.callWS=message=>message.type==='config/entity_registry/list'?new Promise(resolve=>{window.finishFeatureLookup=resolve;}):Promise.resolve({entity_id:message.entity_id,platform:'versatile_thermostat'});fixture.refresh();});
+  await setupFeature(page);await page.evaluate(()=>{fixture.hass.callWS=message=>message.type==='config/entity_registry/list'?new Promise(resolve=>{window.finishFeatureLookup=resolve;}):Promise.resolve({entity_id:message.entity_id,platform:'versatile_thermostat'});fixture.refresh();});
   await card(page).locator('[data-header-telemetry] [data-telemetry-key="vt:auto_start_stop"]').click();await dialog(page).getByRole('button',{name:'Open VT auto start/stop controls'}).click();
   await page.evaluate(()=>{fixture.configure({...fixture.config,entity:'climate.fixture_secondary'});finishFeatureLookup([]);});
   await expect(dialog(page)).toHaveCount(0);expect(await page.evaluate(()=>nativeDetails)).toEqual([]);expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
@@ -183,7 +183,7 @@ test('circled P and optional ownership mappings survive native editor round trip
   expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
 });
 test('closing a pending feature lookup allows a fresh explicit lookup and ignores the old result',async({page})=>{
-  await setup(page);await page.evaluate(()=>{window.featureLookups=[];const original=fixture.hass.callWS;fixture.hass.callWS=message=>message.type==='config/entity_registry/list'?new Promise(resolve=>featureLookups.push(resolve)):original(message);fixture.refresh();});
+  await setupFeature(page);await page.evaluate(()=>{window.featureLookups=[];const original=fixture.hass.callWS;fixture.hass.callWS=message=>message.type==='config/entity_registry/list'?new Promise(resolve=>featureLookups.push(resolve)):original(message);fixture.refresh();});
   const icon=card(page).locator('[data-header-telemetry] [data-telemetry-key="vt:auto_start_stop"]');
   await icon.click();await dialog(page).getByRole('button',{name:'Open VT auto start/stop controls'}).click();await page.keyboard.press('Escape');
   await icon.click();await dialog(page).getByRole('button',{name:'Open VT auto start/stop controls'}).click();
@@ -192,7 +192,7 @@ test('closing a pending feature lookup allows a fresh explicit lookup and ignore
   expect(await page.evaluate(()=>nativeDetails)).toEqual([]);expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
 });
 for(const reason of ['preview','readiness','feature'])test(`feature lookup is retired after a temporary ${reason} loss`,async({page})=>{
-  await setup(page);await page.evaluate(()=>{fixture.hass.callWS=message=>message.type==='config/entity_registry/list'?new Promise(resolve=>{window.finishFeatureLookup=resolve;}):Promise.resolve({entity_id:message.entity_id,platform:'versatile_thermostat'});fixture.refresh();});
+  await setupFeature(page);await page.evaluate(()=>{fixture.hass.callWS=message=>message.type==='config/entity_registry/list'?new Promise(resolve=>{window.finishFeatureLookup=resolve;}):Promise.resolve({entity_id:message.entity_id,platform:'versatile_thermostat'});fixture.refresh();});
   await card(page).locator('[data-header-telemetry] [data-telemetry-key="vt:auto_start_stop"]').click();await dialog(page).getByRole('button',{name:'Open VT auto start/stop controls'}).click();
   await page.evaluate(reason=>{
     const c=fixture.cards[0],a=fixture.hass.states[fixture.config.entity].attributes;
@@ -260,7 +260,7 @@ for(const width of [390,768,1440])test(`preset captions sit above their readings
 });
 
 test('plugin navigation checks current availability and registry identity again on every click',async({page})=>{
-  await setup(page);
+  await setupFeature(page,{config_entry_id:'room'});
   await page.evaluate(()=>{
     const entity=fixture.config.entity,target='switch.reused_control';
     const anchor={entity_id:entity,device_id:'device',platform:'versatile_thermostat',unique_id:'room',config_entry_id:'room'};
@@ -296,7 +296,7 @@ test('plugin navigation checks current availability and registry identity again 
 });
 
 test('a replacement VT device cannot inherit a pending native control lookup',async({page})=>{
-  await setup(page);
+  await setupFeature(page,{config_entry_id:'original'});
   await page.evaluate(()=>{
     const entity=fixture.config.entity;
     fixture.hass.entities={[entity]:{entity_id:entity,device_id:'original',platform:'versatile_thermostat'}};
@@ -315,6 +315,80 @@ test('a replacement VT device cannot inherit a pending native control lookup',as
     fixture.refresh();
     completeLookup([anchor,sw]);
   });
+  await expect(dialog(page)).toContainText('could not be verified');
+  expect(await page.evaluate(()=>nativeDetails)).toEqual([]);
+  expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
+});
+
+// Simulate the initial single-entry read independently of later display rows
+// and the full registry list requested by a native control click.
+async function setupFeature(page, ids = {config_entry_id:'entry'}) {
+  await setup(page);
+  await page.evaluate(ids=>{
+    const read=fixture.hass.callWS.bind(fixture.hass);
+    fixture.hass.callWS=async message=>{
+      const row=await read(message);
+      return message.type==='config/entity_registry/get' ? {...row,...ids} : row;
+    };
+    fixture.configure(fixture.config);
+  },ids);
+  await expect.poll(()=>page.evaluate(()=>fixture.cards[0]._registryStatus)).toBe('verified');
+}
+
+for (const change of ['unchanged','new device','same device','in place','before refresh','temporary replacement','missing row']) {
+  test(`native VT lookup with a partial display row and ${change}`,async({page})=>{
+    await setupFeature(page,{id:'row',device_id:'first',unique_id:'room',config_entry_id:'room'});
+    await page.evaluate(change=>{
+      const entity=fixture.config.entity;
+      const row={entity_id:entity,platform:'versatile_thermostat'};
+      if(change==='same device')row.device_id='first';
+      fixture.hass.entities={[entity]:row};
+      fixture.hass.callWS=()=>new Promise(resolve=>{window.finishFeatureLookup=resolve;});
+      fixture.refresh();
+    },change);
+    await card(page).locator('[data-header-telemetry] [data-telemetry-key="vt:auto_start_stop"]').click();
+    await dialog(page).getByRole('button',{name:'Open VT auto start/stop controls'}).click();
+    await page.evaluate(change=>{
+      const entity=fixture.config.entity;
+      const original=['unchanged','temporary replacement','missing row'].includes(change);
+      const room=original?'room':'replacement';
+      const device=original||change==='same device'?'first':'second';
+      const climate={entity_id:entity,platform:'versatile_thermostat',device_id:device,unique_id:room,config_entry_id:room};
+      const sw={entity_id:'switch.feature',platform:'vtherm_auto_start_stop',device_id:device,
+        unique_id:room+'_auto_start_stop_enable',config_entry_id:'global',translation_key:'auto_start_stop_enable'};
+      if(change==='in place')Object.assign(fixture.hass.entities[entity],climate);
+      else if(change==='temporary replacement'||change==='missing row'){
+        if(change==='missing row')delete fixture.hass.entities[entity];
+        else fixture.hass.entities[entity]={...climate,config_entry_id:'other'};
+        fixture.refresh();
+      }
+      if(change!=='in place')fixture.hass.entities[entity]=climate;
+      fixture.hass.entities[sw.entity_id]=sw;
+      fixture.hass.states[sw.entity_id]={entity_id:sw.entity_id,state:'off',attributes:{}};
+      if(change!=='before refresh')fixture.refresh();
+      finishFeatureLookup([climate,sw]);
+    },change);
+    if(change==='unchanged')await expect.poll(()=>page.evaluate(()=>nativeDetails)).toEqual([{entityId:'switch.feature'}]);
+    else {
+      await expect(dialog(page)).toContainText('could not be verified');
+      expect(await page.evaluate(()=>nativeDetails)).toEqual([]);
+    }
+    expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
+  });
+}
+
+test('a device alone cannot authorize a native VT switch handoff',async({page})=>{
+  await setupFeature(page,{device_id:'device'});
+  await page.evaluate(()=>{
+    const climate={entity_id:fixture.config.entity,platform:'versatile_thermostat',device_id:'device',unique_id:'new',config_entry_id:'new'};
+    const sw={entity_id:'switch.other',platform:'vtherm_auto_start_stop',device_id:'device',config_entry_id:'global',
+      unique_id:'new_auto_start_stop_enable',translation_key:'auto_start_stop_enable'};
+    fixture.hass.callWS=async()=>[climate,sw];
+    fixture.hass.states[sw.entity_id]={entity_id:sw.entity_id,state:'off',attributes:{}};
+    fixture.refresh();
+  });
+  await card(page).locator('[data-header-telemetry] [data-telemetry-key="vt:auto_start_stop"]').click();
+  await dialog(page).getByRole('button',{name:'Open VT auto start/stop controls'}).click();
   await expect(dialog(page)).toContainText('could not be verified');
   expect(await page.evaluate(()=>nativeDetails)).toEqual([]);
   expect(await page.evaluate(()=>fixture.calls)).toEqual([]);
