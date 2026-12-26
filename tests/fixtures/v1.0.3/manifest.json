@@ -1,0 +1,41 @@
+{
+  "card_type": "custom:thermal-intelligence-thermostat",
+  "channel": "stable",
+  "delivery_branch": "main",
+  "distribution": {
+    "category": "plugin",
+    "install_files": [
+      "dist/LICENSE",
+      "dist/thermal-intelligence.js"
+    ],
+    "module_sha256": "c7f851baa5239795173fe32e5656baf7bb7f77198bd0d92c090e6bd011bb764a",
+    "repository_manifest": {
+      "content_in_root": false,
+      "filename": "thermal-intelligence.js",
+      "hide_default_branch": true,
+      "name": "Thermal Intelligence"
+    },
+    "repository_manifest_sha256": "cbd811d94d0b7d19d81d13e628c7f3dba9fe236b47ba6e9fa45bd5756eb1490f",
+    "scope": "Offline package structure only; installation, migration and catalogue inclusion unverified",
+    "source": "fd84f046f7766400e1dda3e9758adc363844fcf7"
+  },
+  "editor_tag": "thermal-intelligence-thermostat-editor",
+  "files": [
+    {
+      "bytes": 34674,
+      "path": "LICENSE",
+      "sha256": "fb981668c18a279e285fc4d83fba1e836cc84dd4daa73c9697d3cfd2d8aca6e0"
+    },
+    {
+      "bytes": 312235,
+      "path": "thermal-intelligence.js",
+      "sha256": "c7f851baa5239795173fe32e5656baf7bb7f77198bd0d92c090e6bd011bb764a"
+    }
+  ],
+  "product": "Thermal Intelligence",
+  "repository": "https://github.com/senyo888/thermal-intelligence",
+  "schema": 1,
+  "source_commit": "fd84f046f7766400e1dda3e9758adc363844fcf7",
+  "source_tree": "742d18e1b739f0c59debe55a652d14859396840b",
+  "version": "1.0.3"
+}
