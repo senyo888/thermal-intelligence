@@ -25,13 +25,13 @@ class FoundationTargetTests(unittest.TestCase):
         """Bind main pins to the separately reviewed immutable candidate record."""
         data = (ROOT / "tests/fixtures/v1.0.3/manifest.json").read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(),
-            "164984ca8ade4f78a70d996b0bfd608fca27dedfa6ed462256c6b85cf8fd0364")
+            "be1d6f14a26d6eee9d6a23b49536535ff434f7302c6e6f6dcf2adaec4f746767")
         manifest = json.loads(data)
         self.assertEqual(manifest["version"], "1.0.3")
         self.assertEqual(manifest["card_type"], "custom:thermal-intelligence-thermostat")
         self.assertEqual(manifest["editor_tag"], "thermal-intelligence-thermostat-editor")
-        self.assertEqual(manifest["source_commit"], "c438bc2139bcea5b0f0c8c80fcdba47fc0bc5a62")
-        self.assertEqual(manifest["source_tree"], "2265edd957fef1b0145d22a6c5de4bcc3bb4b937")
+        self.assertEqual(manifest["source_commit"], "db4d6d28d6d02038c8adb564f6df6434740a53e8")
+        self.assertEqual(manifest["source_tree"], "0997d3b599fb6417e7db0b17eec04ec105c0d042")
         self.assertEqual(foundation.DISTRIBUTION_HASHES,
             {f'dist/{item["path"]}': item["sha256"] for item in manifest["files"]})
 
