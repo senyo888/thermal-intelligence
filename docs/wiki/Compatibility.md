@@ -1,5 +1,15 @@
 # Compatibility
 
+<a id="v103"></a>
+
+## v1.0.3
+
+The standalone card works with a standard Home Assistant thermostat without VT. Isolated checks used Core 2026.12.3 with VT 11.0.1, 12.1.1, 13.0.0-alpha1 and 13.0.0. They also covered Honeywell Lyric with simulated devices in Celsius and Fahrenheit.
+
+Home Assistant Marketplace and older HACS installer tests used local release files. They covered a fresh installation, update and rollback. Live installer selection and physical heating are unverified. [Exact versions, checksums and limitations](https://github.com/senyo888/thermal-intelligence/blob/main/docs/compatibility.md#103-package)
+
+## Earlier releases
+
 The Marketplace update from v1.0.0 to **v1.0.1** preserved the saved dashboard and its single resource ID on Home Assistant 2026.11.2. All three installed files matched the public downloads. On Home Assistant 2026.11.3, WebKit checks at phone and iPad sizes covered 21 control-source display cases, including unknown and stale sources. Installation and upgrade on older HACS systems remain unverified. [1.0.1 package and dashboard checks](https://github.com/senyo888/thermal-intelligence/blob/main/docs/compatibility.md#101-package).
 
 <a id="v102-candidate"></a>

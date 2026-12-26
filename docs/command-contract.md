@@ -6,7 +6,7 @@
 
 Status panels and the VT 12 Follow plugin add no services or command authority. Panel setup, labels, detail expansion, freshness expiry and registry reconnects are read-only. Generic source details use existing explicit Home Assistant navigation; TI does not execute configured actions or run cutoff policy. [Source requirements](status-panels.md).
 
-The v1.0.2 card sends a request only after an explicit action. It keeps acknowledgement separate from fresh provider or device observations. [Tested scenarios by version](compatibility.md#102-package).
+The v1.0.3 card sends a request only after an explicit action. It keeps acknowledgement separate from fresh provider or device observations. [Tested scenarios by version](compatibility.md#103-package).
 
 Implemented in `src/commands/coordinator.js`; unit fixtures establish the cases below. This is a frontend request contract, not live Home Assistant/provider compatibility or physical-device validation.
 
@@ -28,13 +28,17 @@ Only one request may be in flight per card. Rapid subsequent attempts are refuse
 
 <a id="mode-changes-in-development"></a>
 
-### Mode changes in the 1.0.3 release candidate
+<a id="mode-changes-in-the-103-release-candidate"></a>
+
+### Mode changes in v1.0.3
 
 A new HVAC mode cancels an unfinished dial or keyboard adjustment. Changing the preset also cancels the draft, even when the target stays the same. If a temperature or preset request was already sent, a change of mode ends tracking as uncertain. A matching value in the new mode cannot confirm the previous request. An unsettled service call still blocks new requests. A deliberate HVAC mode request can observe its own transition.
 
 In Fan Only and Dry, the card continues to use the advertised temperature capability and the usual readiness checks. The reported target belongs to the selected thermostat. For example, [VT 13.0.0-alpha1](https://github.com/jmcollin78/versatile_thermostat/releases/tag/13.0.0-alpha1) can store a new target while [withholding temperature commands from an underlying climate](https://github.com/jmcollin78/versatile_thermostat/pull/2371). VT decides what to send when Heat or Cool resumes. TI never replays the earlier request or restores a mode or preset.
 
-### Lyric request feedback in development
+<a id="lyric-request-feedback-in-development"></a>
+
+### Lyric request feedback
 
 If a previously visible Lyric registry row disappears, TI ends tracking of the pending climate request as uncertain. This also applies when the row had no device ID. An acknowledgement or matching temperature under the same entity ID cannot restore that request. A fresh registry check can restore controls for a new action. A late service reply can reveal that a row disappeared during a registry check, even after the command deadline. TI discards the old lookup without reopening or replaying the request.
 
@@ -50,7 +54,7 @@ The same confirmation rules apply when the Lyric registry row already includes t
 
 If Lyric reports the requested setting before acknowledgement, a newer matching report may already be available when the service responds. TI checks that report even if the dashboard has yet to deliver its next update. During a registry check, a contradictory report at acknowledgement prevents an equal or older matching report from confirming the request. If a matching setting and service acknowledgement arrive but identity verification times out, TI identifies the missing proof and keeps the outcome uncertain. An observed setting does not establish a physical response.
 
-The development build checks the original deadline for every dispatched request, including lock and mapped switch requests. If the browser delays the timer callback, a report, registry check or acknowledgement arriving at or after the deadline cannot turn uncertainty into success. An outstanding service call still prevents another request until it settles.
+The card checks the original deadline for every dispatched request, including lock and mapped switch requests. If the browser delays the timer callback, a report, registry check or acknowledgement arriving at or after the deadline cannot turn uncertainty into success. An outstanding service call still prevents another request until it settles.
 
 ## Status and evidence
 
@@ -89,7 +93,7 @@ const result = await commands.request({
 
 `status` is an immutable snapshot containing phase/message and, for tracked requests, target/service/values. `busy` is separate because a timed-out transport may remain unsettled. Context updates and observations are synchronous and perform no I/O. The request promise resolves with its terminal tracked outcome; it does not reject merely because a command fails. A busy attempt returns a failed result without replacing the existing request's status.
 
-From a checkout of [v1.0.2](https://github.com/senyo888/thermal-intelligence/tree/8dc48dc44f587201cb2818ca29857c6ab4105b27) with Node.js 22 or newer, run `node --test tests/unit/commands.test.mjs`. Fixtures cover both acknowledgement/observation orders, late rejection, external changes, stale state, preview, context replacement, disconnected/authentication/service gaps, payload mutation, unsupported writes, rapid attempts, timeout, cancellation, disposal and rendering exceptions. See [compatibility](compatibility.md) for the versions exercised on Home Assistant.
+From a checkout of [v1.0.3](https://github.com/senyo888/thermal-intelligence/tree/v1.0.3) with Node.js 22 or newer, run `node --test tests/unit/commands.test.mjs`. Fixtures cover both acknowledgement/observation orders, late rejection, external changes, stale state, preview, context replacement, disconnected/authentication/service gaps, payload mutation, unsupported writes, rapid attempts, timeout, cancellation, disposal and rendering exceptions. See [compatibility](compatibility.md) for the versions exercised on Home Assistant.
 
 ## Administrator VT lock requests
 

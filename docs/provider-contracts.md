@@ -4,9 +4,9 @@
 
 ## Follow plugin observation
 
-When the core Follow attribute is absent, v1.0.2 uses the `vtherm_follow_device_changes` registry platform, the selected VT device and the plugin switch role to verify one eligible source. Multiple matching switches or VT climates on that device are ambiguous. The switch state is read separately; missing or restored state never means Off. A registry subscription precedes the list read, and registry/session changes invalidate old proof. This route is observation only. [Configuration and limits](status-panels.md).
+When the core Follow attribute is absent, v1.0.3 uses the `vtherm_follow_device_changes` registry platform, the selected VT device and the plugin switch role to verify one eligible source. Multiple matching switches or VT climates on that device are ambiguous. The switch state is read separately; missing or restored state never means Off. A registry subscription precedes the list read, and registry/session changes invalidate old proof. This route is observation only. [Configuration and limits](status-panels.md).
 
-The [v1.0.2 card configuration](card-configuration.md) supports a standard Home Assistant climate entity, optional Versatile Thermostat (VT) response inputs and mapped control-source evidence. The [compatibility record](compatibility.md#102-package) identifies the scenarios exercised on each build.
+The [v1.0.3 card configuration](card-configuration.md) supports a standard Home Assistant climate entity, optional Versatile Thermostat (VT) response inputs and mapped control-source evidence. The [compatibility record](compatibility.md#103-package) identifies the scenarios exercised on each build.
 
 The adapter references below identify the Home Assistant 2026.10.0 climate API, VT 10.5.1 attributes and the VT 10.6.5 auto start/stop feature. Unit tests use synthetic entities.
 
@@ -46,7 +46,9 @@ Input increments prefer the entity's positive `target_temp_step`, followed by th
 
 The pure model does not call services. Setup, normalization, preview, editor save/reopen, rendering and reconnection must remain read-only. Dispatch, pending state, late results and observed convergence belong to the command coordinator described in [the architecture](../ARCHITECTURE.md).
 
-### Lyric automatic changeover in development
+<a id="lyric-automatic-changeover-in-development"></a>
+
+### Lyric automatic changeover
 
 When the entity registry identifies `lyric`, Heat or Cool can report both target features, an explicit null `temperature` and two ordered targets within the reported limits. TI displays that pair as read-only. The reported mode stays unchanged. Other controls retain their own eligibility checks. If the current registry row conflicts with a standard adapter’s verified Lyric identity, or now identifies Lyric instead, TI discards the previous identity and pauses climate controls.
 
@@ -145,7 +147,7 @@ Choose the provider readings you want in **Top row icon settings → VT readings
 | Manual / automatic window | `window_manager.window_state` / `window_manager.window_auto_state`, with the corresponding configuration flag |
 | Motion / Presence | `motion_manager.motion_state` / `presence_manager.presence_state`, with configured input health |
 | Power management | `power_manager.overpowering_state` with `is_power_configured` |
-| Follow | Legacy `vtherm_over_climate.follow_underlying_temp_change` when present; v1.0.2 otherwise observes the verified VT 12 plugin switch. Unsupported for known non-climate VT types. [Plugin contract](#follow-plugin-observation). |
+| Follow | Legacy `vtherm_over_climate.follow_underlying_temp_change` when present; v1.0.3 otherwise observes the verified Follow plugin switch. Unsupported for known non-climate VT types. [Plugin contract](#follow-plugin-observation). |
 | Humidity | Explicit direct mapping (including empty disable), otherwise existing typed mapping, then a provider-declared input or `current_humidity` |
 
 Energy and power estimates do not depend on the power-limiting configuration flag. Compatible live units are required; units are neither inferred nor converted. Negative consumption/power observations are invalid. Estimated values retain their attribution in the header and details. Configured device power is not a meter observation.
@@ -220,7 +222,7 @@ The source checks use pinned upstream versions:
 - VT regulation implementations: [climate](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_climate.py), [proportional base](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_prop.py), [switch](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_switch.py), [valve](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_valve.py) and [climate with valve regulation](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/thermostat_climate_valve.py).
 - VT feature managers: [window](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_window_manager.py), [presence](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_presence_manager.py), [motion](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_motion_manager.py), [safety](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_safety_manager.py), [power](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_power_manager.py) and [lock](https://github.com/jmcollin78/versatile_thermostat/blob/10.5.1/custom_components/versatile_thermostat/feature_lock_manager.py).
 
-From a checkout of [v1.0.2](https://github.com/senyo888/thermal-intelligence/tree/8dc48dc44f587201cb2818ca29857c6ab4105b27) with Node.js 22 or newer, run `node --test tests/unit/model.test.mjs`. The synthetic suite checks configuration preservation, identity conflicts, VT readiness/locks, advertised capabilities and services, Celsius/Fahrenheit targets, ranges, non-finite values, quantization, activity wording, own-property observations, units and explicit freshness. Browser integration, authenticated Lab behavior, provider-version upgrades and physical devices require separate evidence; these unit tests do not establish them.
+From a checkout of [v1.0.3](https://github.com/senyo888/thermal-intelligence/tree/v1.0.3) with Node.js 22 or newer, run `node --test tests/unit/model.test.mjs`. The synthetic suite checks configuration preservation, identity conflicts, VT readiness/locks, advertised capabilities and services, Celsius/Fahrenheit targets, ranges, non-finite values, quantization, activity wording, own-property observations, units and explicit freshness. Browser integration, authenticated Lab behavior, provider-version upgrades and physical devices require separate evidence; these unit tests do not establish them.
 
 <a id="disabled-vt-lock-configuration-in-beta5"></a>
 
@@ -244,10 +246,10 @@ The outside-temperature option reads `specific_states.ext_current_temperature` i
 
 Auto start/stop reads `is_auto_start_stop_configured`, `auto_start_stop_manager.auto_start_stop_enable` and `is_auto_stop_detected`. Configuration, enabled state and detected stop are separate. The supported VT 10.6.5 shape is `configuration.type: over_climate` with `configuration.have_valve_regulation: false`; other types are unsupported, and missing/invalid capability evidence remains unknown. Stop details may report Off, Fan only or Dry, so detection does not establish heating-off or physical response.
 
-**Open VT auto start/stop controls** requests a fresh entity registry list after an explicit click. The selected VT climate and its switch must be enabled, visible and on the same identified device. The switch must report On or Off. Ambiguous results and late replies after dismissal or a change of session or thermostat open nothing. The 1.0.3 release candidate also rejects restored switch data and conflicting or missing rows in an available frontend registry cache.
+**Open VT auto start/stop controls** requests a fresh entity registry list after an explicit click. The selected VT climate and its switch must be enabled, visible and on the same identified device. The switch must report On or Off. Ambiguous results and late replies after dismissal or a change of session or thermostat open nothing. TI v1.0.3 also rejects restored switch data and conflicting or missing rows in an available frontend registry cache.
 
 - The built-in VT switch shares the climate's config entry and has a unique ID ending in `_enable_auto_start_stop`.
-- **1.0.3 release candidate** — the optional [Auto Start/Stop 1.1.0 plugin](https://github.com/jmcollin78/vtherm_auto_start_stop/releases/tag/1.1.0) owns a separate config entry, which may cover several thermostats. TI requires one VT climate on the device, its unique ID equal to its core entry ID, the `vtherm_auto_start_stop` platform, the `auto_start_stop_enable` translation key and the exact switch unique ID `<climate unique ID>_auto_start_stop_enable`. Reusing a previous entity name grants no access. The released v1.0.2 link recognises only the built-in switch.
+- **v1.0.3** — the optional [Auto Start/Stop 1.1.0 plugin](https://github.com/jmcollin78/vtherm_auto_start_stop/releases/tag/1.1.0) owns a separate config entry, which may cover several thermostats. TI requires one VT climate on the device, its unique ID equal to its core entry ID, the `vtherm_auto_start_stop` platform, the `auto_start_stop_enable` translation key and the exact switch unique ID `<climate unique ID>_auto_start_stop_enable`. Reusing a previous entity name grants no access. The previous v1.0.2 link recognises only the built-in switch.
 
 The link opens Home Assistant's native switch dialog. TI sends no switch service, and it does not govern later actions in that native dialog. Changing the switch can stop or resume provider behavior. The ordinary optional-switch enrollment remains separate and still excludes VT.
 

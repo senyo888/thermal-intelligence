@@ -1,6 +1,6 @@
 # Optional switch control
 
-In v1.0.2, a standard thermostat can show one enrolled Home Assistant switch beside Mode and Fan. The card asks for confirmation before sending On or Off. The [migration guide](migration.md) records which earlier versions support this setting.
+In v1.0.3, a standard thermostat can show one enrolled Home Assistant switch beside Mode and Fan. The card asks for confirmation before sending On or Off. The [migration guide](migration.md) records which earlier versions support this setting.
 
 In the visual editor, **Search switches** filters friendly names and exact entity IDs. The selected target stays visible even when it does not match the query or is currently missing. Up to 100 matching options are shown; refine the query for larger inventories. Arrow Down moves from search to the selector. Searching does not select, enroll or send a command.
 
@@ -31,7 +31,7 @@ Only one item is supported. `version`, `enabled`, `kind` and `entity` must have 
 
 ## Use and reported results
 
-In the development build, a switch paired with a Honeywell Lyric thermostat can show **On** or **Off** while Home Assistant is still verifying the thermostat. The button stays disabled until the switch and thermostat checks agree in the current session. Once enabled, it still requires a new confirmation. A later check of the thermostat’s temperature settings can pause new actions while the card continues to show feedback for a switch request already sent.
+In v1.0.3, a switch paired with a Honeywell Lyric thermostat can show **On** or **Off** while Home Assistant is still verifying the thermostat. The button stays disabled until the switch and thermostat checks agree in the current session. Once enabled, it still requires a new confirmation. A later check of the thermostat’s temperature settings can pause new actions while the card continues to show feedback for a switch request already sent.
 
 If the switch lookup stalls or fails, supported thermostat adjustments can resume when both current thermostat checks confirm the provider and previously known identifiers. Using the switch still requires verification of the pair.
 

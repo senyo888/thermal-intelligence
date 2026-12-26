@@ -2,7 +2,7 @@
 
 ## The card is missing from Add Card
 
-Check the installed version. In v1.0.2 the picker reads **Thermal Intelligence Thermostat**. A **· RC** or **· Beta** suffix identifies a prerelease channel. Check the exact version in the package manifest to find its matching guide. New v1.0.2 cards use `custom:thermal-intelligence-thermostat`. Existing cards using `custom:thermal-intelligence-beta-card` still work. Keep one registration for the standalone module, then open a fresh browser document. The older dashboard card uses a separate registration. [Upgrade and rollback](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md).
+Check the installed version. In v1.0.3 the picker reads **Thermal Intelligence Thermostat**. A **· RC** or **· Beta** suffix identifies a prerelease channel. Check the exact version in the package manifest to find its matching guide. New v1.0.3 cards use `custom:thermal-intelligence-thermostat`. Existing cards using `custom:thermal-intelligence-beta-card` still work. Keep one registration for the standalone module, then open a fresh browser document. The older dashboard card uses a separate registration. [Upgrade and rollback](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md).
 
 ## My icon layout disappeared
 
@@ -12,9 +12,17 @@ The settings opened from the card are a draft. Copy the complete configuration i
 
 Check the entity’s current value and unit in Home Assistant. A humidity reading needs a number in percent. A trend needs degrees per unit of time. For a VT suggestion, check that the feature is configured and its entity enabled. Open the reading preview for its source and status. [Source setup](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#choose-your-sources).
 
+## The card shows two read-only targets
+
+Honeywell Lyric can report a pair of limits during automatic changeover in Heat or Cool. Use Heat & cool to adjust both limits if your thermostat offers that mode. [Check Lyric controls](https://github.com/senyo888/thermal-intelligence/blob/main/docs/card-configuration.md#honeywell-lyric)
+
+## Auto Start/Stop does not open after updating VT
+
+Check that the optional plugin is installed and available on the selected VT device. The card needs a single verified switch. A familiar name alone cannot identify it. [Check the VT 13 migration steps](https://github.com/senyo888/thermal-intelligence/blob/main/docs/card-configuration.md#before-moving-to-vt-13)
+
 ## Follow is Unknown or Unavailable after updating Versatile Thermostat
 
-Versatile Thermostat v12 moved **Follow underlying temperature changes** into the optional **VTherm Follow Device Changes** integration. TI v1.0.1 reads the older attribute. In v1.0.2, open the Follow icon to check its source.
+Versatile Thermostat v12 moved **Follow underlying temperature changes** into the optional **VTherm Follow Device Changes** integration. TI v1.0.1 reads the older attribute. From v1.0.2, open the Follow icon to check its source.
 
 In Home Assistant’s entity registry, look for the plugin’s Follow switch on the selected thermostat’s device. Include disabled entries in your search. If two or more switches match, TI shows **Unknown** even when only one is enabled. A single matching switch must be enabled to supply a reading. It can be hidden.
 
@@ -34,7 +42,7 @@ They describe different observations: temperature response, temperature slope an
 
 ## Update or rollback
 
-For v1.0.2, compare the served module with the [published checksum](https://github.com/senyo888/thermal-intelligence/blob/main/docs/compatibility.md#102-package) and confirm only one standalone resource is registered. Follow the [migration guide](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md) for the installer that owns your resource. Keep your previous module and its saved configuration together. A frontend rollback cannot undo a provider command.
+For v1.0.3, compare the served module with the [published checksum](https://github.com/senyo888/thermal-intelligence/blob/main/docs/compatibility.md#103-package) and confirm only one standalone resource is registered. Follow the [migration guide](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md) for the installer that owns your resource. Keep your previous module and its saved configuration together. A frontend rollback cannot undo a provider command.
 
 ## Report a problem
 

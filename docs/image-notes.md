@@ -9,6 +9,10 @@ Installation images use assisted image editing for anonymisation and were visual
 
 The header is generated presentation artwork, not a screenshot. Documentation and artwork are subject to the separate [reuse terms](licensing-options.md).
 
+## Version 1.0.3 release header
+
+The [v1.0.3 release header](../assets/presentation/thermal-intelligence-v1.0.3-release-header.png) adapts the TI artwork with ImageGen for “VT 13 and Honeywell Lyric”. The README and website retain the unversioned header. The illustration contains no household data.
+
 ## Version 1.0.2 release header
 
 The [v1.0.2 release header](../assets/presentation/thermal-intelligence-v1.0.2-draft-header.png) is a separate ImageGen-assisted version of the existing TI brand artwork. It is titled **VTherm v12 harmonisation** and displays v1.0.2. It is presentation artwork, not a dashboard screenshot or evidence of release availability. The README and website retain their unversioned brand header.

@@ -1,6 +1,8 @@
 # Distribution
 
-[Thermal Intelligence v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2) is the current stable release. Its [manifest](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.2/manifest.json) identifies source commit `8dc48dc44f587201cb2818ca29857c6ab4105b27`. [Downloads, checksums and frontend test coverage](compatibility.md#102-package).
+[Thermal Intelligence v1.0.3](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.3) includes a standalone JavaScript module. Use the source revision in its [manifest](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.3/manifest.json) to reproduce that module. [Checksums and coverage](compatibility.md#103-package)
+
+[Thermal Intelligence v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2) was the previous release. Its [manifest](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.2/manifest.json) identifies source commit `8dc48dc44f587201cb2818ca29857c6ab4105b27`. [Downloads, checksums and frontend test coverage](compatibility.md#102-package).
 
 [Thermal Intelligence v1.0.1](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.1) was published on 27 November 2026. The [release manifest](https://github.com/senyo888/thermal-intelligence/releases/download/v1.0.1/manifest.json) identifies commit `b9150b7`. All three downloads matched the package built from that commit. [Checksums and Marketplace upgrade](compatibility.md#101-package).
 
@@ -84,7 +86,7 @@ The resource-manager source above is from HA 2026.11.0; source review alone does
 
 Add the module once as a **JavaScript module** resource. After updating its versioned URL, open a fresh browser document before checking the card and editor. A custom element already registered in an open page cannot be replaced in place.
 
-The v1.0.2 module supports the original standalone card and editor aliases used by saved dashboards. Update the existing standalone resource and open a fresh tab. Keep the separately owned legacy TI resource in place. [Update and rollback](migration.md).
+The v1.0.3 module supports the original standalone card and editor aliases used by saved dashboards. Update the existing standalone resource and open a fresh tab. Keep the separately owned legacy TI resource in place. [Update and rollback](migration.md).
 
 `scripts/package_beta.py` packages both explicit `-beta.N` and `-rc.N` versions from an immutable commit. Its manifest records the version, channel, delivery branch, exact commit/tree and file hashes. It rejects stable versions and mismatched bundles. The script name is retained for existing beta tooling.
 

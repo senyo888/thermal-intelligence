@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.3
+
+[VT 13 and Honeywell Lyric](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.3) · [Update and rollback](docs/migration.md#updating-to-v103)
+
+- Open the correct Auto Start/Stop switch for VT 13 while retaining support for the built-in VT switch.
+- Show both Honeywell Lyric changeover targets in Heat and Cool. Adjust a pair in Heat & cool.
+- Cancel unfinished adjustments after a mode or preset change. Keep earlier requests separate from later reports.
+- Recheck thermostat and switch identities after changes. A stale confirmation cannot operate a replacement.
+
 <a id="unreleased"></a>
 
 ## 1.0.3-rc.1 — Unreleased

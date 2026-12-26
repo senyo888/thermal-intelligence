@@ -9,13 +9,13 @@
 
 *If TI is useful on your dashboard, consider giving it a GitHub star to help other Home Assistant users find it.*
 
-[v1.0.2 release notes](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2) · [Project site](https://senyo888.github.io/thermal-intelligence/) · [Wiki guides](https://github.com/senyo888/thermal-intelligence/wiki) · [Configuration and YAML](docs/card-configuration.md) · [Compatibility](docs/compatibility.md)
+[v1.0.3 release notes](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.3) · [Project site](https://senyo888.github.io/thermal-intelligence/) · [Wiki guides](https://github.com/senyo888/thermal-intelligence/wiki) · [Configuration and YAML](docs/card-configuration.md) · [Compatibility](docs/compatibility.md)
 
-**New in v1.0.2:** [Versatile Thermostat v12 Follow support and read-only status panels](docs/v1.0.2.md).
+**New in v1.0.3** · [VT 13 and Honeywell Lyric](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.3). Open a verified Auto Start/Stop switch from the card, see both Lyric changeover targets and avoid sending an unfinished adjustment after a mode change.
 
 Is the room still warming after the radiator valve closes? Thermal Intelligence can show the valve position and the room’s temperature trend side by side. Start with your existing climate entity, then add the sensors you use. Tap the status chip for the reported activity, or open a top-row icon to inspect its source.
 
-**Start with your room’s thermostat.** [Install the card through Marketplace](https://senyo888.github.io/thermal-intelligence/install/) and select [v1.0.2](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.2). Choose **Thermal Intelligence Thermostat** in Home Assistant, then follow the [first-room guide](https://senyo888.github.io/thermal-intelligence/first-room/) to set up the dial.
+**Start with your room’s thermostat.** [Install the card through Marketplace](https://senyo888.github.io/thermal-intelligence/install/) and select [v1.0.3](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.3). Choose **Thermal Intelligence Thermostat** in Home Assistant, then follow the [first-room guide](https://senyo888.github.io/thermal-intelligence/first-room/) to set up the dial.
 
 ## Set up your first room
 
@@ -93,9 +93,9 @@ TI sends the actions you choose through Home Assistant’s services. Your thermo
 
 ## Installation
 
-On Home Assistant 2026.11 or later, open **Settings → Marketplace** and search for **Thermal Intelligence**. On older systems, search for the same name in **HACS**. Open the Dashboard card by **senyo888** and select **v1.0.2**. [Marketplace steps](docs/marketplace.md) · [HACS steps](docs/hacs.md)
+On Home Assistant 2026.11 or later, open **Settings → Marketplace** and search for **Thermal Intelligence**. On older systems, search for the same name in **HACS**. Open the Dashboard card by **senyo888** and select **v1.0.3**. [Marketplace steps](docs/marketplace.md) · [HACS steps](docs/hacs.md)
 
-**Updating an existing card?** Update the existing Marketplace or HACS entry to **v1.0.2**, then open a fresh dashboard tab. Check the saved thermostat and resource URL after updating. Moving from a manual installation? Follow the [backup and ownership checks](docs/marketplace.md#before-installation) before installing, then verify the installer URL before reopening your dashboard. [Update and rollback](docs/migration.md)
+**Updating an existing card?** Update the existing Marketplace or HACS entry to **v1.0.3**, then open a fresh dashboard tab. Check the saved thermostat and resource URL after updating. Moving from a manual installation? Follow the [backup and ownership checks](docs/marketplace.md#before-installation) before installing, then verify the installer URL before reopening your dashboard. [Update and rollback](docs/migration.md)
 
 ## Acknowledgements
 
