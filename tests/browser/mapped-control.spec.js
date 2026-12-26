@@ -955,6 +955,38 @@ async function exhaustedMappedRange(page) {
   return retry;
 }
 
+for (const order of ['switch first', 'thermostat first']) {
+  test(`range verification retry when the integration returns keeps a mapped dispute blocked (${order})`, async ({ page }) => {
+    const retry = await exhaustedMappedRange(page);
+    await page.evaluate(() => {
+      const id = fixture.config.entity;
+      fixture.hass.entities[id].platform = fixture.registry[id].platform;
+      fixture.refresh();
+    });
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    // Restoring the label triggers a separate check for the mapped switch.
+    expect(await page.evaluate(() => window.reads)).toBe(7);
+    const resolve = n => page.evaluate(n => {
+      const entry = { ...fixture.registry[fixture.config.entity] };
+      if (n === 7) entry.id = 'other';
+      window.pendingReads[n].resolve(entry);
+    }, n);
+    await resolve(order === 'switch first' ? 6 : 7);
+    await expect(button(page)).toBeDisabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    await resolve(order === 'switch first' ? 7 : 6);
+    await expect(retry).toBeEnabled();
+    await expect(button(page)).toBeDisabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    await retry.click();
+    await page.evaluate(() => window.pendingReads[8].resolve({ ...fixture.registry[fixture.config.entity] }));
+    await expect(button(page)).toBeEnabled();
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(true);
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
 for (const conflict of ['registry ID', 'provider']) {
   test(`range verification retry keeps the read budget exhausted on a mapped ${conflict} conflict`, async ({ page }) => {
     const retry = await exhaustedMappedRange(page);

@@ -2297,6 +2297,62 @@ for (const provider of ['lyric', 'versatile_thermostat']) {
   });
 }
 
+test('range verification retry when the integration returns during a subscription outage waits for fresh proof', async ({ page }) => {
+  await exhaustRangeWatch(page);
+  const retry = retryRange(page), low = increase(page, 'target_temp_low');
+  await expect(retry).toBeEnabled();
+  await page.evaluate(() => {
+    fixture.hass.entities[fixture.config.entity].platform = 'generic_thermostat';
+    fixture.refresh();
+  });
+  await expect(low).toBeDisabled();
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await page.evaluate(() => window.listeners[3].resolve(() => window.stops++));
+  await expect(low).toBeEnabled();
+  expect(await page.evaluate(() => [window.reads, window.stops])).toEqual([2, 1]);
+  expect(await calls(page)).toEqual([]);
+});
+
+for (const phase of ['before retry', 'during read']) {
+  for (const change of ['identifier', 'platform', 'removed row', 'target support']) {
+    test(`range verification retry when the integration returns retires old proof on changed ${change} ${phase}`, async ({ page }) => {
+      await exhaustRangeWatch(page);
+      await page.evaluate(() => {
+        const h = fixture.hass, id = fixture.config.entity;
+        h.entities[id].platform = 'generic_thermostat';
+        window.freshReads = [];
+        h.callWS = () => new Promise(resolve => window.freshReads.push(resolve));
+        fixture.refresh();
+      });
+      const retry = retryRange(page);
+      await expect(retry).toBeEnabled();
+      if (phase === 'during read') {
+        await retry.click();
+        await page.evaluate(() => window.listeners[3].resolve(() => window.stops++));
+        await expect.poll(() => page.evaluate(() => window.freshReads.length)).toBe(1);
+      }
+      await page.evaluate(change => {
+        const h = fixture.hass, id = fixture.config.entity;
+        const initial = { ...h.entities[id] };
+        if (change === 'identifier') h.entities[id].device_id = 'other';
+        if (change === 'platform') h.entities[id].platform = 'other';
+        if (change === 'removed row') delete h.entities[id];
+        if (change === 'target support') h.states[id].attributes.supported_features = 3;
+        fixture.refresh();
+        h.entities[id] = { ...initial };
+        h.states[id].attributes.supported_features = 2;
+        fixture.refresh();
+        if (window.listeners.length > 3) window.freshReads[0](initial);
+      }, change);
+      await expect(retry).toHaveCount(0);
+      await expect(increase(page, 'target_temp_low')).toBeDisabled();
+      await page.evaluate(() => fixture.cards[0]._temperature(19.5, 'target_temp_low'));
+      expect(await calls(page)).toEqual([]);
+    });
+  }
+}
+
 async function loseRangePlatform(page, change) {
   await page.clock.install();
   await page.evaluate(change => {
@@ -2341,6 +2397,84 @@ async function loseRangePlatform(page, change) {
     for (let i = 0; i < 5; i++) fixture.refresh();
   });
 }
+
+for (const change of ['standard', 'auto', 'copy', 'both']) {
+  test(`range verification retry when the same integration returns (${change})`, async ({ page }) => {
+    await loseRangePlatform(page, change);
+    const retry = retryRange(page), low = increase(page, 'target_temp_low');
+    await expect(retry).toBeEnabled();
+    await page.evaluate(copy => {
+      const h = fixture.hass, id = fixture.config.entity;
+      if (copy) h.entities[id] = { ...window.source };
+      else h.entities[id].platform = window.source.platform;
+      h.callWS = () => new Promise(resolve => { window.rangeReads++; window.finishRead = resolve; });
+      fixture.refresh();
+    }, change === 'copy');
+    await page.clock.fastForward(60000);
+    await page.evaluate(() => { for (let i = 0; i < 5; i++) fixture.refresh(); });
+    const counts = () => page.evaluate(() => [window.rangeReads, window.subscriptions]);
+    const listeners = change === 'both' ? 3 : 1;
+    expect(await counts()).toEqual([3, listeners]);
+    await expect(low).toBeDisabled();
+    await expect(retry).toBeEnabled();
+    if (change === 'both') {
+      await retry.click();
+      await expect(retry).toBeEnabled();
+      expect(await counts()).toEqual([3, 4]);
+    }
+    await retry.press('Enter');
+    await expect(retry).toBeDisabled();
+    await expect(low).toBeDisabled();
+    await retry.evaluate(button => button.click());
+    expect(await counts()).toEqual([4, change === 'both' ? 4 : 1]);
+    await page.evaluate(() => window.finishRead({ ...window.source }));
+    await expect(low).toBeEnabled();
+    await expect(retry).toHaveCount(0);
+    expect(await calls(page)).toEqual([]);
+    await low.click();
+    expect(await calls(page)).toEqual([{ domain:'climate', service:'set_temperature',
+      payload:{ entity_id:'climate.fixture_thermostat', target_temp_low:19.5, target_temp_high:24 } }]);
+  });
+}
+
+for (const field of ['platform', 'device_id', 'session', 'target support']) {
+  test(`range verification retry when the integration returns rejects changed ${field}`, async ({ page }) => {
+    await loseRangePlatform(page, 'standard');
+    await retryRange(page).evaluate((button, field) => {
+      const h = fixture.hass, id = fixture.config.entity;
+      h.entities[id] = { ...window.source };
+      if (field === 'session') h.connection.socket = {};
+      else if (field === 'target support') h.states[id].attributes.supported_features = 3;
+      else h.entities[id][field] = 'other';
+      button.click();
+    }, field);
+    expect(await page.evaluate(() => window.rangeReads)).toBe(3);
+    await page.evaluate(() => {
+      fixture.hass.callWS = () => new Promise(() => {});
+      fixture.refresh();
+    });
+    await expect(retryRange(page)).toHaveCount(0);
+    expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+    expect(await calls(page)).toEqual([]);
+  });
+}
+
+test('range verification retry when the integration returns rejects stale target support before the next refresh', async ({ page }) => {
+  await loseRangePlatform(page, 'standard');
+  await page.evaluate(() => {
+    const h = fixture.hass;
+    h.entities[fixture.config.entity].platform = window.source.platform;
+    h.callWS = () => new Promise(resolve => { window.finishRead = resolve; });
+    fixture.refresh();
+  });
+  await retryRange(page).click();
+  await page.evaluate(() => {
+    fixture.hass.states[fixture.config.entity].attributes.supported_features = 3;
+    window.finishRead({ ...window.source });
+  });
+  expect(await page.evaluate(() => fixture.cards[0].model().canSet)).toBe(false);
+  expect(await calls(page)).toEqual([]);
+});
 
 for (const change of ['in place','copy','auto','listener failure']) {
   test(`range verification retry after loss of just the platform label (${change})`, async ({page}) => {
@@ -2427,6 +2561,43 @@ async function exhaustRangeReads(page, { timeout = false, manual = false, provid
   }
   expect(await page.evaluate(() => window.checks.length)).toBe(3);
 }
+
+test('range verification retry when the integration returns supersedes pending reads and keeps the budget', async ({ page }) => {
+  await exhaustRangeReads(page);
+  const retry = retryRange(page), low = increase(page, 'target_temp_low');
+  await retry.click();
+  await page.evaluate(() => {
+    const row = fixture.hass.entities[fixture.config.entity];
+    row.platform = 'generic_thermostat';
+    fixture.refresh();
+    window.checks[3].resolve({ ...row });
+  });
+  await expect(retry).toBeEnabled();
+  await expect(low).toBeDisabled();
+  await retry.click();
+  await page.evaluate(() => {
+    window.notifyRegistry();
+    window.checks[4].resolve({ ...fixture.hass.entities[fixture.config.entity] });
+  });
+  await expect(retry).toBeEnabled();
+  await expect(low).toBeDisabled();
+  await retry.click();
+  await page.clock.fastForward(10001);
+  await page.evaluate(() => {
+    window.checks[5].resolve({ ...fixture.hass.entities[fixture.config.entity] });
+    for (let i = 0; i < 4; i++) fixture.refresh();
+  });
+  await expect(retry).toBeEnabled();
+  await expect(low).toBeDisabled();
+  expect(await page.evaluate(() => window.checks.length)).toBe(6);
+  await retry.click();
+  await page.evaluate(() => window.checks[6].resolve({ ...fixture.hass.entities[fixture.config.entity] }));
+  await expect(low).toBeEnabled();
+  await page.evaluate(() => window.notifyRegistry());
+  await expect(low).toBeEnabled();
+  expect(await page.evaluate(() => window.checks.length)).toBe(7);
+  expect(await calls(page)).toEqual([]);
+});
 
 for (const timeout of [false, true]) {
   test(`range verification retry reads once after three ${timeout ? 'timeouts' : 'rejections'} with an active listener`, async ({ page }) => {

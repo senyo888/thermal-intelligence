@@ -435,11 +435,23 @@ export class ThermalIntelligenceCard extends HTMLElement {
   _partialRange() {
     return rangeRegistryKey(this._hass, this.config.entity) !== null;
   }
+  _retainRangeRetry(key, identity) {
+    this._rangeRecovery = { key, platform: identity.platform, ids: registryKey(identity.visibleIds) };
+  }
+  _rangeWatchKey() {
+    const entity = this.config.entity, row = this._hass?.entities?.[entity];
+    const recovery = this._rangeRecovery;
+    // A returning label cannot satisfy a pending read. Keep its listener and
+    // retry budget only for the same previously verified range thermostat.
+    if (recovery && registryPlatform(row, entity) === recovery.platform
+        && rangeOnlyTarget(this._hass, entity) && registryKey(row) === recovery.ids) return recovery.key;
+    return rangeRegistryKey(this._hass, entity);
+  }
   _stopRangeWatch() {
     const watch = this._rangeWatch;
     clearTimeout(watch?.timer);
     this._rangeWatch = null;
-    this._rangeRetryKey = null;
+    this._rangeRecovery = null;
     this._rangeWatchFailures = 0;
     try { Promise.resolve(watch?.stop?.()).catch(() => {}); } catch { /* A retired callback is inert. */ }
   }
@@ -456,13 +468,12 @@ export class ThermalIntelligenceCard extends HTMLElement {
     const session = this._session();
     if (!session.connected || !session.user || !this._sameSession(this._identityContext, session)
         || typeof session.connection?.subscribeEvents !== 'function' || typeof this._hass.callWS !== 'function') return null;
-    const key = rangeRegistryKey(this._hass, entity);
+    const key = this._rangeWatchKey();
     if (!key) return null;
-    if (this._rangeRetryKey === key) {
-      // Remember only eligibility for a read. The old identity cannot enable
-      // an edit or settle a dispute about the replacement provider.
-      const target = this._requiredIdentities.get(entity);
-      if (!target) return null;
+    // The previous read allows a retry only. Listener setup can fail
+    // before activation invalidates the initial verified identity.
+    const target = this._requiredIdentities.get(entity);
+    if (this._rangeRecovery?.key === key && target) {
       if (!watch?.stop) return { kind: 'listener', pending: !!watch, target };
       return { kind: 'read', pending: this._registryStatus === 'loading', target };
     }
@@ -483,13 +494,19 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _syncRangeWatch({ manual = false } = {}) {
     const { connection, connected, user } = this._identityContext;
-    const key = rangeRegistryKey(this._hass, this.config.entity);
+    // A read made before subscription cannot cover a change during the
+    // listener gap. Retiring the listener must not revive that old proof.
+    if (this._rangeRecovery && this._registryStatus === 'verified' && !this._rangeWatch?.stop
+        && this._identity.rangeKey !== rangeRegistryKey(this._hass, this.config.entity)) {
+      this._invalidateIdentity(null);
+    }
+    const key = this._rangeWatchKey();
     if (!this.isConnected || !connected || !user || !key) {
-      if (this._rangeWatch || this._rangeWatchFailures || this._rangeRetryKey) this._stopRangeWatch();
+      if (this._rangeWatch || this._rangeWatchFailures || this._rangeRecovery) this._stopRangeWatch();
       return;
     }
-    if (this._rangeRetryKey && this._rangeRetryKey !== key) {
-      this._rangeRetryKey = null;
+    if (this._rangeRecovery && this._rangeRecovery.key !== key) {
+      this._rangeRecovery = null;
       if (this._rangeWatch) delete this._rangeWatch.retryIds;
     }
     // Loss of the subscription method alone must not clear a previous failure.
@@ -527,7 +544,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
   }
   _recheckRange(event, { activated = false } = {}) {
     const entity = this.config.entity;
-    if (!this.isConnected || (this._knownVT.has(entity) && !this._rangeRetryKey)) return;
+    if (!this.isConnected || (this._knownVT.has(entity) && !this._rangeRecovery)) return;
     // Keep any disputed provider pinned. A notification invalidates a pending
     // answer but cannot establish identity or extend the retry budget.
     const expected = this._requiredIdentities.get(entity);
@@ -548,7 +565,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
       // Activation is not a registry change. Preserve only the independent
       // switch exception from an undisputed timeout on this same row.
       const verified = this._registryStatus === 'verified' && this._identity.registryRead ? this._identity : null;
-      if (partial && verified?.rangeKey === partial && this._rangeWatch) this._rangeRetryKey = partial;
+      if (partial && verified?.rangeKey === partial && this._rangeWatch) this._retainRangeRetry(partial, verified);
       const sameRow = activated && partial && (verified ? verified.rangeKey : this._lookupPartialKey) === partial;
       if (!sameRow || !expected?.timeoutOnly) {
         this._invalidateIdentity(expected?.platform ?? null, expected);
@@ -562,11 +579,12 @@ export class ThermalIntelligenceCard extends HTMLElement {
           });
         }
       }
-      if (loading && partial) this._readAgain = true;
+      const watched = this._rangeWatchKey();
+      if (loading && watched) this._readAgain = true;
       else {
         this._identityToken++;
         this._registryStatus = 'unavailable';
-        if (partial) this._refreshIdentity();
+        if (watched) this._refreshIdentity();
       }
     }
     this._updateContext(); this._scheduleRender();
@@ -684,7 +702,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
             || (Object.hasOwn(cached, 'platform') && cached.platform !== this._identity.platform)) {
           this._identity.verifiedRange = false;
         } else if (rangeKey && this._identity.rangeKey === null) {
-          this._rangeRetryKey = rangeKey;
+          this._retainRangeRetry(rangeKey, this._identity);
         }
       }
       if (!conflict && !replaced) {
@@ -757,6 +775,8 @@ export class ThermalIntelligenceCard extends HTMLElement {
       return;
     }
     if (typeof hass.callWS !== 'function') { this._registryStatus = 'unavailable'; return; }
+    // A returning name still needs a read after listener activation.
+    if (this._rangeRecovery && !this._rangeWatch?.stop && !partial) return;
     // Only failed reads consume the budget. Superseded responses never
     // verify a candidate and cannot prevent the latest check from starting.
     // A click permits one request through the same validation path. Leave
@@ -764,6 +784,7 @@ export class ThermalIntelligenceCard extends HTMLElement {
     if (!correctedVT && !manualRangeRead
         && (this._registryAttempts >= REGISTRY_READ_LIMIT || Date.now() < this._registryRetryAt)) return;
     this._readAgain = false;
+    const recovery = this._rangeRecovery;
     const session = this._session();
     const currentVT = () => {
       const row = this._hass.entities?.[entity];
@@ -802,6 +823,9 @@ export class ThermalIntelligenceCard extends HTMLElement {
       if (entry?.entity_id !== entity || typeof entry.platform !== 'string' || !entry.platform.trim()) throw new Error('Invalid identity');
       const current = this._hass.entities?.[entity];
       if (expected !== this._requiredIdentities.get(entity)) throw new Error('Registry candidate changed');
+      if (recovery && (this._rangeRecovery !== recovery || this._rangeWatchKey() !== recovery.key)) {
+        throw new Error('Range thermostat changed during verification');
+      }
       if (lyricPlatformConflict(entry, current) || lyricPlatformConflict(this._lookupRow, current)) {
         this._invalidateIdentity(current.platform);
         throw new Error('Conflicting registry response');
@@ -940,7 +964,12 @@ export class ThermalIntelligenceCard extends HTMLElement {
         return;
       }
     }
-    this._rangeRetryKey = null;
+    if (this._rangeRecovery && !this._partialRange()) this._stopRangeWatch();
+    this._rangeRecovery = null;
+    if (this._identity.rangeKey && registryRead && !this._rangeWatch?.stop
+        && (this._rangeWatch || this._rangeWatchFailures)) {
+      this._retainRangeRetry(this._identity.rangeKey, this._identity);
+    }
     if (this._rangeWatch) delete this._rangeWatch.retryIds;
     this._registryAttempts = 0; this._registryRetryAt = 0;
   }
