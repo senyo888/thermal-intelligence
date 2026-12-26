@@ -186,7 +186,9 @@ Identity lookup is tied to the active connection, socket and user session. A ses
 
 Where cached evidence is eligible, matching frontend registry metadata can restore controls after a failed lookup. Otherwise, later Home Assistant updates normally allow two more reads after delays of one and two seconds. There is no background retry loop. After a third failure, a [corrected VT identity](provider-contracts.md#vt-registry-correction) can justify one final check if the dashboard corrects the conflicting fields and a fresh mapping lookup confirms the replacement. TI never sends a thermostat command during recovery.
 
-For a standard thermostat that offers only a temperature range, TI may also need to listen for registry changes when the dashboard omits the integration name. If three attempts to start that listener fail, choose **Retry verification** on the card. Each click tries once. Controls stay paused until the listener starts and Home Assistant verifies the thermostat again. You can also reconnect the dashboard.
+When a standard thermostat offers only a temperature range and the dashboard omits the integration name, TI listens for registry changes and checks the thermostat again. **Retry verification** appears only if Home Assistant has already verified that thermostat and three attempts to start the listener or three subsequent registry checks have failed.
+
+Choose **Retry verification** to try the failed step once. If the listener is already active, the card requests only a fresh identity check. Controls stay paused until verification succeeds. If the first identity check never succeeded or the button is missing, reconnect the dashboard once Home Assistant is available.
 
 VT requires literal boolean `is_ready: true`. Unknown readiness, initialization in progress, applicable user locking, an unavailable climate entity or a disconnected session disables dependent controls. The model does not relax these restrictions to make a control appear usable.
 
@@ -214,7 +216,7 @@ If the entire registry entry disappears from the dashboard, TI cancels unfinishe
 
 If the integration name disappears, TI pauses controls and checks the registry again. A request already sent can still be confirmed if the same thermostat is verified in time. A confirmed replacement can then use its own temperature controls without a reconnect.
 
-In v1.0.3, each thermostat registry check waits up to ten seconds. If it times out, thermostat adjustments stay paused until a fresh check confirms the thermostat. The card ignores late replies. If a device identifier changes or Home Assistant restores a missing integration name during reconnect, TI checks the latest entry once the earlier check finishes or times out. The discarded result does not count as a failed check. After three failed checks, reconnect to try again.
+In v1.0.3, each thermostat registry check waits up to ten seconds. If it times out, thermostat adjustments stay paused until a fresh check confirms the thermostat. The card ignores late replies. If a device identifier changes or Home Assistant restores a missing integration name during reconnect, TI checks the latest entry once the earlier check finishes or times out. The discarded result does not count as a failed check. After three failed checks, choose **Retry verification** if it appears. Otherwise, reconnect the dashboard.
 
 If Home Assistant updates the thermostat’s label or the thermostat changes which temperature controls it offers, TI can still confirm a pending request after verifying the same Lyric thermostat. The requested mode or target must still be valid. The check does not restart the ten-second timer. If the result is uncertain, check the current setting before trying again. TI never repeats the request.
 
