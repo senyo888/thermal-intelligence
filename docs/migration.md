@@ -43,10 +43,11 @@ For an installer-managed installation, follow the recovery procedure for that in
 <a id="version-notes"></a>
 
 <a id="103-beta1-compatibility-unreleased"></a>
+<a id="103-rc1-compatibility-unreleased"></a>
 
-## 1.0.3-rc.1 compatibility (unreleased)
+## 1.0.3 RC1 and Beta 1 history
 
-The picker shows **Thermal Intelligence Thermostat · RC** for RC1 and **· Beta** for Beta 1. Both builds accept the current `custom:thermal-intelligence-thermostat` type and the earlier `custom:thermal-intelligence-beta-card` type. Keep one standalone module registered. Existing cards need no configuration changes.
+The stable picker entry is **Thermal Intelligence Thermostat**. The earlier picker showed **Thermal Intelligence Thermostat · RC** for RC1 and **· Beta** for Beta 1. Both builds accepted the current `custom:thermal-intelligence-thermostat` type and the earlier `custom:thermal-intelligence-beta-card` type. Keep one standalone module registered. Existing cards need no configuration changes.
 
 Keep the previous module and matching card configuration for rollback. Before upgrading the thermostat provider, [check the VT 13 migration guidance](card-configuration.md#before-moving-to-vt-13-alpha). Returning to the v1.0.2 card restores the built-in-only Auto Start/Stop link. It does not restore settings removed by a VT migration. Keep a separate backup of the provider configuration.
 

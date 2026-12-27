@@ -1,12 +1,15 @@
 # Changelog
 
 <a id="unreleased"></a>
+<a id="103-rc1--unreleased"></a>
 
-## 1.0.3-rc.1 — Unreleased
+## 1.0.3-rc.1 — historical release candidate
 
-RC1 carries forward the VT compatibility fixes from Beta 1. The picker shows **Thermal Intelligence Thermostat · RC**. Existing cards keep their saved settings. [Compatibility and rollback](docs/migration.md#103-rc1-compatibility-unreleased)
+RC1 carried forward the VT compatibility fixes from Beta 1. Its picker entry was **Thermal Intelligence Thermostat · RC**. These builds preceded [v1.0.3, published on 26 December 2026](https://github.com/senyo888/thermal-intelligence/blob/main/docs/migration.md#updating-to-v103). [Earlier picker names and rollback](docs/migration.md#103-rc1-and-beta-1-history)
 
-## 1.0.3-beta.1 — Unreleased
+<a id="103-beta1--unreleased"></a>
+
+## 1.0.3-beta.1 — historical beta
 
 - Show both [Honeywell Lyric targets](docs/card-configuration.md#honeywell-lyric) during automatic changeover when Heat or Cool reports a range. The range is read-only in those modes.
 - Open Home Assistant’s native Auto Start/Stop controls for a verified VT plugin switch. Built-in VT switches remain supported. [VT 13 migration guidance](docs/card-configuration.md#before-moving-to-vt-13-alpha)
@@ -56,7 +59,9 @@ This untagged beta was prepared on `senyo888-patch-1` during development of v1.0
 
 [Senyo’s introduction](docs/v1.0.0.md) · [Package details](docs/v1.0.0-package.md) · [First-room walkthrough](docs/wiki/Configuration.md) · [Tested coverage](docs/compatibility.md#100-package). [Download v1.0.0](https://github.com/senyo888/thermal-intelligence/releases/tag/v1.0.0).
 
-## 0.1.0-rc.4 — Unreleased
+<a id="010-rc4--unreleased"></a>
+
+## 0.1.0-rc.4 — historical release candidate
 
 - Carry beta.8’s clearer button feedback, Home Assistant editor guidance, humidity controls, source previews/suggestions and typed temperature observations into an RC candidate.
 - Preserve advanced draft/export and its clipboard fallback, optional-switch search/recovery, unknown configuration fields and existing control guards.
@@ -71,7 +76,9 @@ This untagged beta was prepared on `senyo888-patch-1` during development of v1.0
 
 RC.4 was tested by commit and never tagged. RC.3 remained the published prerelease during these trials. [RC.4 package checks and limits](docs/rc-4.md) distinguish each Lab-tested module from the later immutable-commit Marketplace installation and bounded Stable Schedule/Boost checks. Temperature and guarded control-source mappings require compatible module/configuration rollback together.
 
-## 0.1.0-beta.8 — Unreleased
+<a id="010-beta8--unreleased"></a>
+
+## 0.1.0-beta.8 — historical beta
 
 - Make button activation, provider-selected presets and pending or uncertain requests easier to distinguish.
 - Expose one accessible request-status message, including when a temperature draft is cancelled.
