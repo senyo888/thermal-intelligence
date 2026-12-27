@@ -8,6 +8,8 @@ Before upgrading from VT 12, back up VT’s configuration and record the feature
 
 For a VT that controls a climate entity without valve regulation, check the [optional Auto Start/Stop plugin](https://github.com/jmcollin78/vtherm_auto_start_stop/releases/tag/1.1.0) in Home Assistant.
 
+The card shortcut for this plugin requires **Thermal Intelligence v1.0.3**. On v1.0.2, open the plugin switch directly in Home Assistant.
+
 1. Edit the card and open **Readings and icons → Top row icon settings → VT readings**. Select **Auto start/stop** and save.
 2. Open the reading on the saved card. **Enabled** means VT can use the feature. Check the separate stop indication to see whether VT reports an automatic stop.
 3. Choose **Open VT auto start/stop controls** to open the verified switch in Home Assistant. Opening the dialog leaves the switch unchanged. Changing it there can stop or resume the appliance.
