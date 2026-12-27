@@ -14,6 +14,8 @@ Search for **Thermal Intelligence** by **senyo888** in the Dashboard catalogue. 
 
 ## Set up your first room
 
+[Honeywell Lyric changeover targets](https://github.com/senyo888/thermal-intelligence/wiki/Honeywell-Lyric) · [VT 13 Auto Start/Stop and VT 12 Follow](https://github.com/senyo888/thermal-intelligence/wiki/Versatile-Thermostat)
+
 Follow the [first-room guide](https://senyo888.github.io/thermal-intelligence/first-room/) to set up the dial, or open the [configuration walkthrough in the Wiki](https://github.com/senyo888/thermal-intelligence/wiki/Configuration).
 
 1. **Set up your room.** Select a climate entity and save. Expose [VT readings or your own sensors](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#choose-your-sources), then [arrange the header](https://github.com/senyo888/thermal-intelligence/wiki/Configuration#arrange-the-top-row).

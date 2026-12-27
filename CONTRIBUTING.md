@@ -11,15 +11,20 @@ Read [Architecture](ARCHITECTURE.md) and [AGENTS.md](AGENTS.md). Keep changes fo
 - Documentation changes: plain language, accurate claims, links and rendered layout across README, Wiki and website.
 - Public material: remove private entities, credentials, home details and internal correspondence. Check images, fixtures, bundles and source maps as well as prose.
 
-After staging the intended files, run:
+After staging the intended files, run these checks locally from your branch. The first command reads the current branch from Git. In CI the pull request base takes precedence.
 
 ```sh
-python3 scripts/check_foundation.py
+GITHUB_REF="$(git symbolic-ref --quiet HEAD)" python3 scripts/check_foundation.py
 python3 scripts/check_public_data.py
+git diff --cached --check
 git diff --check
 scripts/security/scan_secrets.sh tracked
 scripts/security/scan_secrets.sh full-history
 ```
+
+The default check protects the published distribution. A detached checkout, an unknown branch or a missing ref gets the same strict check as `main`. Keep the frozen checksums until a reviewed promotion.
+
+On `senyo888-patch-1` and `develop`, commit the staged changes locally before checking the bundle. In a clean checkout of that exact commit, run `npm ci`, `npm run build` and `git diff --exit-code HEAD -- dist/`. Check that `git status --short --untracked-files=all -- dist/` prints nothing. If the build changes any files, investigate the difference and repeat the check on the corrected commit before pushing.
 
 The secret checks require Gitleaks. Keep detailed reports private. For candidate source work, run the relevant unit/browser tests and build/package checks documented in `package.json` and the Project checks workflow. Carry a tested beta into `develop` for RC preparation. A successful source or browser test is not proof of physical heating or installer acceptance.
 
