@@ -22,7 +22,9 @@ scripts/security/scan_secrets.sh tracked
 scripts/security/scan_secrets.sh full-history
 ```
 
-The default check protects the published distribution. A detached checkout, an unknown branch or a missing ref gets the same strict check as `main`. On `senyo888-patch-1` and `develop`, verify that the staged package reproduces its own bundle. From a clean checkout of the revision under review, run `npm ci`, `npm run build` and `git diff --exit-code HEAD -- dist/`. Investigate any difference before pushing. Keep the frozen checksums until a reviewed promotion.
+The default check protects the published distribution. A detached checkout, an unknown branch or a missing ref gets the same strict check as `main`. Keep the frozen checksums until a reviewed promotion.
+
+On `senyo888-patch-1` and `develop`, commit the staged changes locally before checking the bundle. In a clean checkout of that exact commit, run `npm ci`, `npm run build` and `git diff --exit-code HEAD -- dist/`. Check that `git status --short --untracked-files=all -- dist/` prints nothing. If the build changes any files, investigate the difference and repeat the check on the corrected commit before pushing.
 
 The secret checks require Gitleaks. Keep detailed reports private. For candidate source work, run the relevant unit/browser tests and build/package checks documented in `package.json` and the Project checks workflow. Carry a tested beta into `develop` for RC preparation. A successful source or browser test is not proof of physical heating or installer acceptance.
 
