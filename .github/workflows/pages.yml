@@ -8,6 +8,8 @@ on:
       - 'assets/presentation/*.png'
       - 'docs/wiki/Installing-with-Marketplace.md'
       - 'docs/wiki/Configuration.md'
+      - 'docs/wiki/Honeywell-Lyric.md'
+      - 'docs/wiki/Versatile-Thermostat.md'
       - 'scripts/build_site.py'
       - 'tests/site_test.py'
       - '.github/workflows/pages.yml'

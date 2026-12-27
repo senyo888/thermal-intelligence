@@ -7,10 +7,14 @@
 <meta name="description" content="Try Thermal Intelligence alongside your existing thermostat card. Set up a room in Home Assistant and see temperature trends and radiator valve position together.">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#0c111b">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://senyo888.github.io/thermal-intelligence/">
+<meta property="og:site_name" content="Thermal Intelligence">
+<meta property="og:image:alt" content="Thermal Intelligence thermostat card for Home Assistant">
 <meta property="og:title" content="Thermal Intelligence — Home Assistant thermostat card">
 <meta property="og:description" content="See your room temperature, target and reported activity together. Add a trend sensor and a radiator valve reading to see how the room responds.">
 <meta property="og:image" content="https://senyo888.github.io/thermal-intelligence/assets/presentation/thermal-intelligence-header.png">
-<link rel="icon" href="data:,">
+<link rel="icon" href="assets/presentation/thermal-intelligence-logo-96.png" type="image/png" sizes="96x96">
 <link rel="canonical" href="https://senyo888.github.io/thermal-intelligence/">
 <link rel="stylesheet" href="styles.css">
 <title>Thermal Intelligence — Home Assistant thermostat card</title>
@@ -89,6 +93,7 @@
 </section>
 <section aria-labelledby="personal">
   <div class="section-heading"><h2 id="personal">Set up your first room</h2><p>Choose <strong>Edit dashboard → Add card → Thermal Intelligence Thermostat</strong>. Select the room’s climate entity, leave Provider on Automatic and save. The dial shows that thermostat’s current temperature and target in your Home Assistant unit, °F or °C.</p></div>
+  <p>See how to read <a href="honeywell-lyric/">Honeywell Lyric changeover targets</a> or check <a href="versatile-thermostat/">VT 13 Auto Start/Stop and VT 12 Follow</a>.</p>
   <div class="split-copy">
     <div><h3>Using Versatile Thermostat?</h3><p>Edit the card and open <strong>Readings and icons</strong>. Select <strong>Find VT sources</strong>, check a suggested reading and choose <strong>Use this source</strong>. Or open <strong>Top row icon settings → VT readings</strong> and tick a value VT already reports, such as outside temperature.</p></div>
     <div><h3>Using your own sensors?</h3><p>Choose your room humidity sensor in percent, a temperature rate in degrees per hour, or a valve opening in percent. The preview shows the source and value before you save. You can mix these readings with VT’s. In Humidity display, drag the four markers along the colour bar or enter exact percentages below it.</p></div>
