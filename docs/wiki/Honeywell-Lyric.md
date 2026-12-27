@@ -16,7 +16,9 @@ For example, **Lower 19°C** and **Upper 24°C** describe two limits. If the the
 
 ## If an adjustment is unavailable
 
-Check the current mode and targets in Home Assistant. If the thermostat was replaced or reconnected, let the card verify the integration again. If **Retry verification** appears, use it to repeat the identity check. Selecting **Standard** cannot override conflicting device information.
+Check the current mode and targets in Home Assistant. If the thermostat was replaced or reconnected, let the card verify its identity again.
+
+After three failed identity checks, reconnect the dashboard to Home Assistant to start a fresh check. If the card offers **Retry verification**, you can use that button instead. Adjustments stay paused until Home Assistant confirms the thermostat’s identity. Selecting **Standard** cannot override conflicting device information.
 
 A mode or preset change cancels an unfinished edit. After an interrupted request, check the reported target before starting a new adjustment. The card never repeats an old request on reconnect.
 
