@@ -6,9 +6,11 @@ Start with one room and a `climate.*` entity. Thermal Intelligence works with a 
 
 If your existing card uses a `water_heater.*` entity, keep it. Thermal Intelligence requires a climate entity.
 
-In v1.0.2, choose **Thermal Intelligence Thermostat** in the card picker. [Installation guide](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace)
+In v1.0.3, choose **Thermal Intelligence Thermostat** in the card picker. [Installation guide](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace)
 
 ## Get a working dial
+
+Using [Honeywell Lyric](https://github.com/senyo888/thermal-intelligence/wiki/Honeywell-Lyric) or [Versatile Thermostat](https://github.com/senyo888/thermal-intelligence/wiki/Versatile-Thermostat)? Check how your thermostat reports targets and optional features. [Latest release](https://github.com/senyo888/thermal-intelligence/releases/latest)
 
 1. Open a dashboard you can edit. Choose **Edit dashboard → Add card → Thermal Intelligence Thermostat**. To change an existing card, choose **Edit** on that card.
 2. Under **Thermostat entity**, choose the room’s `climate.*` entity. If you use Versatile Thermostat (VT), choose the VT that regulates the room. A standalone temperature sensor can supply a reading, but the dial needs a climate entity.
@@ -40,7 +42,23 @@ valve_position_entity: sensor.example_valve_opening
 trend_entity: sensor.example_temperature_rate
 ```
 
-With a valve reading of **0%** and a trend of **+0.30 °C/h**, look for **TRV Closed** and **Rising**. Neither reading tells you whether the boiler is firing. If you see **Trend unavailable**, check that the sensor reports a number and a rate unit such as `°C/h` or `°F/h`.
+### Check the two readings together
+
+Use **Developer tools → States** in Home Assistant to compare the two sensors above with the card preview. Check the value and the `unit_of_measurement` on each sensor. You can do this without adjusting the thermostat.
+
+| Valve and trend | What the card shows |
+| --- | --- |
+| 0% and +0.30 °C/h | **TRV Closed** and **Rising**. The radiator may still be warm. |
+| 35% and −0.36 °F/h | **TRV Open** and **Falling**. The room is still cooling at this reading. |
+| 35% and 0.00 °C/h | **TRV Open** and **Stable**. The room temperature is steady. |
+
+A valve position describes the opening. The trend describes the room. Neither reading establishes boiler operation or heat delivery.
+
+- **TRV unavailable** — check the mapped opening sensor. A target temperature or a switch cannot supply a percentage. A missing reading differs from a reported 0%.
+- **Trend unavailable** — check for a signed numeric rate such as `°C/h` or `°F/h`. A temperature in degrees alone cannot supply the trend. If you created a Derivative helper, allow the source to report changes and check the helper’s value before selecting it.
+- **Trend looks too small or too large** — confirm the time unit. A rate of +0.01 °C/min is the same as +0.60 °C/h. Select the sensor with its own reported unit.
+
+The fine trend ring works with a standard climate entity. The [optional VT temperature response arc](#set-up-temperature-response) uses additional provider and output evidence.
 
 ## Fahrenheit or Celsius
 

@@ -5,6 +5,8 @@
 - [Install with Marketplace](https://github.com/senyo888/thermal-intelligence/wiki/Installing-with-Marketplace)
 - [Install with older HACS](https://github.com/senyo888/thermal-intelligence/wiki/HACS-custom-repository)
 - [Set up your first room](https://github.com/senyo888/thermal-intelligence/wiki/Configuration)
+- [Honeywell Lyric targets](https://github.com/senyo888/thermal-intelligence/wiki/Honeywell-Lyric)
+- [Versatile Thermostat features](https://github.com/senyo888/thermal-intelligence/wiki/Versatile-Thermostat)
 - [Reading the card](https://github.com/senyo888/thermal-intelligence/wiki/Reading-the-card)
 - [State gallery](https://github.com/senyo888/thermal-intelligence/wiki/State-gallery)
 - [Thermal Intelligence in your home](https://github.com/senyo888/thermal-intelligence/wiki/Architecture-and-ownership)

@@ -5,10 +5,12 @@ import json
 import re
 import sys
 import unittest
+from html import unescape
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from build_site import Links, SITE, guide_metadata, public_file, render_guides, validate_links
+from build_site import GUIDES, Links, SITE, guide_metadata, public_file, render_guides, validate_links
 
 
 class SiteMetadataTests(unittest.TestCase):
@@ -32,6 +34,55 @@ class SiteMetadataTests(unittest.TestCase):
                 self.assertEqual(page["isPartOf"]["@id"], site["@id"])
                 self.assertEqual(page["about"], site["about"])
 
+    def test_guide_title_and_description_are_independent_of_the_wiki_heading(self):
+        route = "install/"
+        title = 'Setup & "limits" </title><p>example</p>'
+        description = 'A "room" & its limits </script>'
+        guide = GUIDES[route]._replace(title=title, description=description)
+        with patch.dict(GUIDES, {route: guide}):
+            page = render_guides()[route]
+        heading = public_file(f"docs/wiki/{guide.slug}.md").read_text().splitlines()[0][2:]
+        self.assertIn(f">{heading}</h1>", page)
+        self.assertNotIn("<p>example</p>", page)
+        self.assertEqual(self.metadata(page)["name"], title)
+        self.assertEqual(self.metadata(page)["description"], description)
+        self.assertEqual(unescape(re.search(r"<title>([^<]+)</title>", page)[1]), title)
+        self.assertEqual(unescape(re.search(r'property="og:title" content="([^"]+)"', page)[1]), title)
+        self.assertEqual(unescape(re.search(r'property="og:description" content="([^"]+)"', page)[1]), description)
+
+    def test_share_cards_point_to_the_correct_page_and_published_artwork(self):
+        pages = {"": public_file("site/index.html").read_text(), **render_guides()}
+        titles = set()
+        for route, html in pages.items():
+            with self.subTest(route=route):
+                title = unescape(re.search(r"<title>([^<]+)</title>", html)[1])
+                self.assertNotIn(title, titles)
+                titles.add(title)
+                props = {key: unescape(value) for key, value in
+                         re.findall(r'<meta property="og:([^"]+)" content="([^"]+)">', html)}
+                self.assertEqual(props["title"], title)
+                self.assertEqual(props["url"], SITE + route)
+                self.assertEqual(props["type"], "article" if route else "website")
+                self.assertTrue(props["image:alt"] and props["description"])
+                self.assertTrue(props["image"].startswith(SITE))
+                self.assertTrue(public_file(props["image"].removeprefix(SITE)).is_file())
+                icon = re.search(r'<link rel="icon" href="([^"]+)"', html)[1]
+                data = public_file(icon.removeprefix("../")).read_bytes()
+                self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual(data[16:24], (96).to_bytes(4, "big") * 2)
+
+    def test_every_guide_links_to_its_peers_and_marks_only_itself_current(self):
+        pages = render_guides()
+        for route, html in pages.items():
+            with self.subTest(route=route):
+                nav = re.search(r"<nav[^>]*>(.*?)</nav>", html, re.S)[1]
+                self.assertEqual(set(re.findall(r'href="\.\./([^"]+)"', nav)), set(pages))
+                self.assertEqual(nav.count('aria-current="page"'), 1)
+                self.assertIn(f'href="../{route}" aria-current="page"', nav)
+                for guide in GUIDES.values():
+                    self.assertNotIn(f'/wiki/{guide.slug}"', html)
+                    self.assertNotIn(f'/wiki/{guide.slug}#', html)
+
     def test_guide_title_cannot_close_the_data_block(self):
         title = 'Room "A" & B </ScRiPt><p>example</p>'
         block = guide_metadata(title, "Test", SITE + "install/")
@@ -52,6 +103,12 @@ class SiteLinkTests(unittest.TestCase):
         self.check_link("../styles.css?v=1")
         with self.assertRaisesRegex(SystemExit, "missing site destination"):
             self.check_link("../missing.css?v=1")
+
+    def test_missing_local_share_image_fails_the_build(self):
+        home = Links()
+        home.feed(f'<meta property="og:image" content="{SITE}missing.png">')
+        with self.assertRaisesRegex(SystemExit, "missing site destination"):
+            validate_links({SITE: home}, ["index.html"])
 
     def test_homepage_fragments_with_either_address(self):
         for home in ["../", "../index.html"]:

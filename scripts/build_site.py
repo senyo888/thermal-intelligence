@@ -5,6 +5,7 @@ from html import escape, unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from string import Template
+from typing import NamedTuple
 from urllib.parse import unquote, urljoin, urlsplit
 from xml.etree import ElementTree
 import json
@@ -18,10 +19,37 @@ OUTPUT = ROOT / "_site"
 
 SITE = "https://senyo888.github.io/thermal-intelligence/"
 WIKI = "https://github.com/senyo888/thermal-intelligence/wiki/"
+
+
+class Guide(NamedTuple):
+    slug: str
+    label: str
+    title: str
+    description: str
+
+
 # Only these reviewed Wiki sources are published on the website.
 GUIDES = {
-    "install/": ("Installing-with-Marketplace", "Install the Thermal Intelligence thermostat card through Home Assistant Marketplace."),
-    "first-room/": ("Configuration", "Set up a thermostat card in Home Assistant with the visual editor or YAML. Add radiator valve position and a room temperature trend to your dial."),
+    "install/": Guide(
+        "Installing-with-Marketplace", "Installation",
+        "Install Thermal Intelligence in Home Assistant Marketplace",
+        "Install or update the Thermal Intelligence thermostat card, check its dashboard resource and find the HACS guide for older Home Assistant versions.",
+    ),
+    "first-room/": Guide(
+        "Configuration", "First room",
+        "Home Assistant thermostat setup, TRV position and room trends",
+        "Set up your first thermostat in the editor or YAML. Add valve position and a room temperature trend, then compare both readings on the dial.",
+    ),
+    "honeywell-lyric/": Guide(
+        "Honeywell-Lyric", "Honeywell Lyric",
+        "Honeywell Lyric dual targets in Home Assistant",
+        "See why Lyric can show two read-only targets in Heat or Cool and when you can adjust both limits in Heat & cool with Thermal Intelligence.",
+    ),
+    "versatile-thermostat/": Guide(
+        "Versatile-Thermostat", "Versatile Thermostat",
+        "Versatile Thermostat – VT 13 Auto Start/Stop and VT 12 Follow",
+        "Check switch settings after migration, open the VT 13 Auto Start/Stop controls in Home Assistant and read the VT 12 Follow switch on your dashboard.",
+    ),
 }
 
 
@@ -43,8 +71,8 @@ class GuideRenderer(mistune.HTMLRenderer):
 
     def link(self, text, url, title=None):
         page, marker, fragment = url.partition("#")
-        for route, (slug, _) in GUIDES.items():
-            if page == WIKI + slug:
+        for route, guide in GUIDES.items():
+            if page == WIKI + guide.slug:
                 url = "../" + route + marker + fragment
                 break
         return super().link(text, url, title)
@@ -58,6 +86,10 @@ class Links(HTMLParser):
         self.ids = set()
 
     def handle_starttag(self, tag, attrs):
+        if tag == "meta":
+            meta = dict(attrs)
+            if meta.get("property") == "og:image" and meta.get("content"):
+                self.urls.add(meta["content"])
         for key, value in attrs:
             if key == "id" and value:
                 if value in self.ids:
@@ -92,20 +124,27 @@ def guide_metadata(title, description, canonical):
     return json.dumps(data, ensure_ascii=False).replace("<", "\\u003c")
 
 
+def guide_navigation(current):
+    links = []
+    for route, guide in GUIDES.items():
+        active = ' aria-current="page"' if route == current else ""
+        links.append(f'<a href="../{escape(route)}"{active}>{escape(guide.label)}</a>')
+    return "".join(links)
+
+
 def render_guides():
     template = Template(public_file("site/guide.html").read_text())
     pages = {}
-    for route, (slug, description) in GUIDES.items():
+    for route, guide in GUIDES.items():
         markdown = mistune.create_markdown(renderer=GuideRenderer(), plugins=["table"])
-        source = public_file(f"docs/wiki/{slug}.md").read_text()
+        source = public_file(f"docs/wiki/{guide.slug}.md").read_text()
         heading = source.splitlines()[0]
         if not heading.startswith("# "):
-            raise SystemExit(f"Expected a guide title in {slug}.md")
+            raise SystemExit(f"Expected a guide title in {guide.slug}.md")
         pages[route] = template.substitute(
-            title=escape(heading[2:]), description=escape(description), canonical=SITE + route,
-            structured_data=guide_metadata(heading[2:], description, SITE + route),
-            install_current=' aria-current="page"' if route == "install/" else "",
-            setup_current=' aria-current="page"' if route == "first-room/" else "",
+            title=escape(guide.title), description=escape(guide.description), canonical=SITE + route,
+            structured_data=guide_metadata(guide.title, guide.description, SITE + route),
+            navigation=guide_navigation(route),
             article=markdown(source),
         )
     return pages

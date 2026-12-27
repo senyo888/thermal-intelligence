@@ -24,6 +24,8 @@ Is the room still warming after the radiator valve closes? Thermal Intelligence 
 3. Edit the card again to add one useful reading. **With VT**, open **Readings and icons**, choose **Find VT sources** and inspect a suggestion before selecting **Use this source**. **With a standard thermostat**, choose a sensor yourself, such as a room humidity sensor reporting `%`. Both paths support independent sensors.
 4. In **Readings and icons → Top row icon settings**, tick the reading, move it within its group, check the preview and **Save**. From the live card, **Controls & features → Top row icon settings** lets you try a layout. To keep that draft, copy its configuration into the same card’s code editor and save it there.
 
+[Honeywell Lyric changeover targets](docs/wiki/Honeywell-Lyric.md) · [VT 13 Auto Start/Stop and VT 12 Follow](docs/wiki/Versatile-Thermostat.md)
+
 [Try the valve and temperature trend example](docs/wiki/Configuration.md#add-valve-position-and-temperature-trend), [walk through each setting](docs/wiki/Configuration.md) or [go straight to the YAML fields and units](docs/card-configuration.md).
 
 <table>
